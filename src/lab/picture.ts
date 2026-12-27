@@ -52,7 +52,7 @@ export function renderStressPng(
   });
 
   const draw = (x: number, y: number, s: string) => drawText(image.rgba, width, height, 4, x, y, s, text, THEME.label);
-  draw(MARGIN, MARGIN, `bending drawn ${exaggeration}x`);
+  draw(MARGIN, MARGIN, exaggeration === 1 ? "bending at real size" : `bending drawn ${exaggeration}×`);
   const left = width - MARGIN - LEGEND_W;
   draw(left, legendTop - line - 6, "load / strength");
   const breaks = peak > 1;

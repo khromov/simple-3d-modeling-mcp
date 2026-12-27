@@ -136,7 +136,8 @@ describe("result picture and text", () => {
     const { summary } = fakeResult({ safetyFactor: { value, at: [0, 0, 0] } });
     const text = describeResult(defaultSetup(), summary, 50);
     expect(text).toMatch(expected);
-    expect(text).toContain("after 5 years");
+    if (value < 1) expect(text).toContain("Sag over time: not given");
+    else expect(text).toContain("after 5 years");
     expect(text).toContain("The peak sits at a support.");
     expect(text).toContain("exaggerated 50×");
   });

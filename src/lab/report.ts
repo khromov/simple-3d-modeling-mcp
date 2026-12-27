@@ -65,7 +65,10 @@ export function describeResult(setup: StressSetup, summary: StressSummary, exagg
     [
       `Highest stress: ${maxStress.value.toPrecision(3)} MPa at ${list(maxStress.at)} (${material.name}: ${material.strength} MPa along the layers, ${material.strengthAcross} MPa across them)`,
       `Bends: ${movement(maxDeflection.value)} mm at ${list(maxDeflection.at)}`,
-      `Sag if the load stays on: ${sag.filter((p) => p.hours > 0).map((p) => `${movement(p.deflection)} mm ${duration(p.hours)}`).join(", ")}`,
+      // A part that breaks right away has no future to forecast.
+      summary.safetyFactor.value < 1
+        ? "Sag over time: not given, because the part does not hold the load in the first place."
+        : `Sag if the load stays on: ${sag.filter((p) => p.hours > 0).map((p) => `${movement(p.deflection)} mm ${duration(p.hours)}`).join(", ")}`,
       `Printed weight: ${summary.weight.toFixed(1)} g`,
     ].join("\n"),
     describeSetup(setup),
