@@ -62,7 +62,7 @@ export function movement(mm: number): string {
 const times = (s: number) => (s >= 100 ? "100× or more" : `${s.toFixed(s < 10 ? 1 : 0)}×`);
 
 export const SMALL_PRINT =
-  "This is an estimate from typical material data, not a certificate. Real prints vary with temperature, cooling, moisture and age. Test the real part before trusting it with anything valuable.";
+  "This is an estimate from typical material data, not a certificate. Sag over months and years is extrapolated from creep tests that lasted hours to weeks. Real prints vary with temperature, cooling, moisture and age. Test the real part before trusting it with anything valuable.";
 
 export interface Verdict {
   /** One or two words, for a headline. */

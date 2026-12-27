@@ -76,7 +76,7 @@ describe("physics lab tools", () => {
       expect(textOf(setup)).toContain("Last result:");
 
       const thicker = await call("stress_test", { code: "cube([100, 20, 10]);", loads: [{ at: { side: "right" }, force: [0, 0, -4.9] }], quality: "fast" });
-      expect(textOf(thicker)).toContain("Held: left side (fixed)");
+      expect(textOf(thicker)).toContain("Held: left side = 200 mm² facing -X (fixed)");
       expect(textOf(thicker)).toContain("100% infill");
     });
 
