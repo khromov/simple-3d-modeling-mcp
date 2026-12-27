@@ -7,6 +7,10 @@
  *   assets/fonts/              DejaVu TTFs (from the dejavu-fonts-ttf devDependency)
  *   assets/libraries/BOSL2/    BOSL2 library (downloaded at a pinned tag, sha256-verified)
  *
+ * and the physics engine the server's own table tests run on:
+ *
+ *   assets/rapier/             Rapier's ES module, WebAssembly included (from the @dimforge/rapier3d-compat devDependency)
+ *
  * The directory is git-ignored and shipped in the npm package / .mcpb bundle.
  * Re-running is cheap: it exits early when assets/manifest.json matches.
  */
@@ -55,6 +59,11 @@ const require = createRequire(import.meta.url);
 const fontPkgDir = dirname(require.resolve("dejavu-fonts-ttf/package.json"));
 const fontVersion = JSON.parse(readFileSync(join(fontPkgDir, "package.json"), "utf8")).version;
 
+// Only this one file is needed at runtime (4 MB); the npm package is 15 MB, so it stays a devDependency.
+// Its "exports" hide package.json and the .mjs, hence the detour over the CommonJS entry point.
+const rapierPkgDir = join(dirname(require.resolve("@dimforge/rapier3d-compat")), "..");
+const rapierVersion = JSON.parse(readFileSync(join(rapierPkgDir, "package.json"), "utf8")).version;
+
 // Checksums too: a pin can change without a new version (a rebuilt snapshot), and existing assets must follow it.
 const wanted = {
   openscad: OPENSCAD.version,
@@ -63,6 +72,7 @@ const wanted = {
   bosl2Sha256: BOSL2.sha256,
   fonts: fontVersion,
   fontFiles: FONT_FILES,
+  rapier: rapierVersion,
 };
 
 if (existsSync(MANIFEST)) {
@@ -85,6 +95,17 @@ mkdirSync(fontsDir, { recursive: true });
 for (const f of FONT_FILES) copyFileSync(join(fontPkgDir, "ttf", f), join(fontsDir, f));
 copyFileSync(join(fontPkgDir, "LICENSE"), join(fontsDir, "LICENSE"));
 console.log(`assets: copied ${FONT_FILES.length} DejaVu fonts (${fontVersion})`);
+
+// --- Rapier ------------------------------------------------------------------
+const rapierDir = join(ASSETS, "rapier");
+mkdirSync(rapierDir, { recursive: true });
+// Without the reference to its source map, which is not shipped.
+writeFileSync(
+  join(rapierDir, "rapier.mjs"),
+  readFileSync(join(rapierPkgDir, "dist", "rapier.mjs"), "utf8").replace(/\n\/\/# sourceMappingURL=.*\s*$/, "\n"),
+);
+copyFileSync(join(rapierPkgDir, "LICENSE"), join(rapierDir, "LICENSE"));
+console.log(`assets: copied Rapier ${rapierVersion}`);
 
 // --- OpenSCAD (WebAssembly) --------------------------------------------------
 const zip = await download("OpenSCAD", OPENSCAD.url, OPENSCAD.sha256);
