@@ -132,6 +132,7 @@ describe("result picture and text", () => {
     const text = describeResult(defaultSetup(), summary, 1);
     expect(text).toMatch(/^Weak spot: A sharp inner corner, at \[5, 0, 4\], holds roughly 0\.8× this load, so it may crack there\./);
     expect(text).toContain("The rest of the part holds 3.2×. Round that corner with a fillet.");
+    expect(describeResult(defaultSetup(), { ...summary, safetyElsewhere: { value: 1.5, at: [0, 0, 0] } }, 1)).toContain("holds 1.5×, which is little margin for a printed part.");
     // When the rest fails as well, there is nothing to soften.
     expect(describeResult(defaultSetup(), { ...summary, safetyElsewhere: { value: 0.9, at: [0, 0, 0] } }, 1)).toMatch(/^Breaks/);
   });

@@ -85,7 +85,7 @@ export function verdict(summary: StressSummary, where = `at ${list(summary.safet
     return {
       word: "Weak spot",
       level: "warn",
-      text: `${spot}, ${where}, holds roughly ${s.toFixed(1)}× this load${s < 1 ? ", so it may crack there" : ""}. The exact number at such a spot is uncertain. The rest of the part holds ${times(rest)}. ${fix}`,
+      text: `${spot}, ${where}, holds roughly ${s.toFixed(1)}× this load${s < 1 ? ", so it may crack there" : ""}. The exact number at such a spot is uncertain. The rest of the part holds ${times(rest)}${rest < 2 ? ", which is little margin for a printed part" : ""}. ${fix}`,
     };
   }
   const first = `${summary.weakestIn === "layer bond" ? "the layers would come apart" : "the plastic would give"} first ${where}.`;
