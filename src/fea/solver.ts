@@ -15,7 +15,7 @@ import { cellDensity, voxelize, type VoxelModel } from "../lab/voxelize.js";
 import { distanceToSegment, innerCorners, refineSurface } from "./display-mesh.js";
 import { brickElement, CutElement, elasticity } from "./element.js";
 import { Multigrid } from "./multigrid.js";
-import { Operator, type CellSet, type Springs } from "./operator.js";
+import { Operator, PACKED, type CellSet, type Springs } from "./operator.js";
 import { nodalStress } from "./recover.js";
 import { eigenSymmetric, rigidAt, RIGID_MOTIONS, solveSmall, type RigidMotion } from "./rigid.js";
 
@@ -172,8 +172,8 @@ class Grid {
     const { own, count, scale } = this.cells;
     let cuts = 0;
     for (let e = 0; e < count; e++) if (index[this.source[e]] >= 0) own[e] = cuts++;
-    this.cells.matrices = new Float64Array(cuts * 576);
-    for (let e = 0; e < count; e++) if (own[e] >= 0) cut.stiffness(weights, index[this.source[e]] * 27, scale[e], this.cells.matrices, own[e] * 576);
+    this.cells.matrices = new Float64Array(cuts * PACKED);
+    for (let e = 0; e < count; e++) if (own[e] >= 0) cut.stiffness(weights, index[this.source[e]] * 27, scale[e], this.cells.matrices, own[e] * PACKED);
   }
 
   /**
@@ -425,6 +425,7 @@ function equilibrium({ voxels, grid, op, springs, load }: Setup, resting: boolea
     const last = settled && !rough; // the long, exact solve deserves a preconditioner made for it
     if (!multigrid || caught || gone > (last ? 0 : expected + REBUILD_SHARE * springs.count)) {
       known = last ? springs.active : withNeighbours(springs, grid.cells.nodes);
+      multigrid = undefined; // free its memory before building the next one
       multigrid = new Multigrid(new Operator(grid.cells, { ...springs, active: known }, op.element), h);
       expected = 0;
       for (let s = 0; s < springs.count; s++) if (known[s] && !springs.active[s]) expected++;

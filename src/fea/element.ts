@@ -283,19 +283,18 @@ export class CutElement {
     return true;
   }
 
-  /** Writes the 24 × 24 stiffness, times `scale`. */
+  /** Writes the stiffness times `scale`, as the 300 numbers of its upper triangle, row by row. */
   stiffness(weights: Float64Array, at: number, scale: number, out: Float64Array, to: number): void {
     const modes = this.#gather(weights, at), sum = this.#sum, whole = this.#whole.stiffness;
     let fill = 0;
     for (let p = 0; p < 27; p++) fill += weights[at + p];
     for (let i = 0; i < 24; i++) {
-      for (let j = 0; j < 24; j++) {
+      for (let j = i; j < 24; j++) {
         let v = sum[i * 33 + j];
         if (modes) for (let k = 0; k < 9; k++) v -= sum[i * 33 + 24 + k] * this.#modes[k * 24 + j];
-        out[to + i * 24 + j] = scale * (v * this.#volume + EMPTY_STIFFNESS * (1 - fill) * whole[i * 24 + j]);
+        out[to++] = scale * (v * this.#volume + EMPTY_STIFFNESS * (1 - fill) * whole[i * 24 + j]);
       }
     }
-    for (let i = 0; i < 24; i++) for (let j = 0; j < i; j++) out[to + i * 24 + j] = out[to + j * 24 + i] = (out[to + i * 24 + j] + out[to + j * 24 + i]) / 2;
   }
 
   /** Stress at the 8 corners from the corner movements `u` (24 numbers): 8 × 6, MPa in solid plastic. */

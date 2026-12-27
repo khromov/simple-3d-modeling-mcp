@@ -5,6 +5,9 @@
 
 import type { BrickElement } from "./element.js";
 
+/** Numbers in the upper triangle of a 24 × 24 matrix. Cut cells are many, and symmetric: storing half saves hundreds of MB. */
+export const PACKED = 300;
+
 /** Cells in use, with compact node numbers. */
 export interface CellSet {
   count: number;
@@ -15,7 +18,7 @@ export interface CellSet {
   scale: Float64Array;
   /** Number of the cell's own matrix, or -1 when it is a whole cell. */
   own: Int32Array;
-  /** 24 × 24 each, `scale` included. */
+  /** Upper triangles of these, row by row: PACKED numbers each, `scale` included. */
   matrices: Float64Array;
   /** Position of each node on the grid (integers), 3 per node. */
   lattice: Int32Array;
@@ -48,7 +51,8 @@ export class Operator {
   /** Spring numbers at each node, for assembling single rows. */
   #springStart: Int32Array;
   #springList: Int32Array;
-  readonly #local = new Float64Array(24);
+  readonly #move = new Float64Array(24);
+  readonly #force = new Float64Array(24);
 
   constructor(cells: CellSet, springs: Springs, element: BrickElement) {
     this.cells = cells;
@@ -121,12 +125,25 @@ export class Operator {
     for (let a = 0; a < 8; a++) {
       const e = around[i * 8 + a];
       if (e < 0) continue;
-      const cut = own[e] >= 0, k = cut ? matrices : this.element.stiffness;
-      const c = cut ? 1 : this.cells.scale[e], base = cut ? own[e] * 576 : 0;
+      if (own[e] >= 0) {
+        // Entry (i, j) of a packed triangle sits at i · 24 - i · (i + 1) / 2 + j, for i ≤ j.
+        const base = own[e] * PACKED;
+        for (let b = 0; b < 8; b++) {
+          const o = at(corners[e * 8 + b]);
+          for (let r = 0; r < 3; r++) {
+            for (let s = 0; s < 3; s++) {
+              const p = a * 3 + r, q = b * 3 + s, i = Math.min(p, q), j = Math.max(p, q);
+              blocks[o + r * 3 + s] += matrices[base + i * 24 - (i * (i + 1)) / 2 + j];
+            }
+          }
+        }
+        continue;
+      }
+      const k = this.element.stiffness, c = this.cells.scale[e];
       for (let b = 0; b < 8; b++) {
         const o = at(corners[e * 8 + b]);
         for (let r = 0; r < 3; r++) {
-          const q = base + (a * 3 + r) * 24 + b * 3;
+          const q = (a * 3 + r) * 24 + b * 3;
           blocks[o + r * 3] += c * k[q];
           blocks[o + r * 3 + 1] += c * k[q + 1];
           blocks[o + r * 3 + 2] += c * k[q + 2];
@@ -280,7 +297,7 @@ export class Operator {
   }
   #applyCutCells(x: Float64Array, y: Float64Array): void {
     const { count, corners, own, matrices } = this.cells;
-    const u = this.#local;
+    const u = this.#move, f = this.#force;
     for (let e = 0; e < count; e++) {
       if (own[e] < 0) continue;
       const o = e * 8;
@@ -290,18 +307,23 @@ export class Operator {
         u[a * 3 + 1] = x[i + 1];
         u[a * 3 + 2] = x[i + 2];
       }
-      let q = own[e] * 576;
+      f.fill(0);
+      let q = own[e] * PACKED;
+      for (let i = 0; i < 24; i++) {
+        const ui = u[i];
+        let sum = matrices[q++] * ui;
+        for (let j = i + 1; j < 24; j++, q++) {
+          const k = matrices[q];
+          sum += k * u[j];
+          f[j] += k * ui;
+        }
+        f[i] += sum;
+      }
       for (let a = 0; a < 8; a++) {
         const i = corners[o + a] * 3;
-        for (let r = 0; r < 3; r++, q += 24) {
-          y[i + r] +=
-            matrices[q] * u[0] + matrices[q + 1] * u[1] + matrices[q + 2] * u[2] + matrices[q + 3] * u[3] +
-            matrices[q + 4] * u[4] + matrices[q + 5] * u[5] + matrices[q + 6] * u[6] + matrices[q + 7] * u[7] +
-            matrices[q + 8] * u[8] + matrices[q + 9] * u[9] + matrices[q + 10] * u[10] + matrices[q + 11] * u[11] +
-            matrices[q + 12] * u[12] + matrices[q + 13] * u[13] + matrices[q + 14] * u[14] + matrices[q + 15] * u[15] +
-            matrices[q + 16] * u[16] + matrices[q + 17] * u[17] + matrices[q + 18] * u[18] + matrices[q + 19] * u[19] +
-            matrices[q + 20] * u[20] + matrices[q + 21] * u[21] + matrices[q + 22] * u[22] + matrices[q + 23] * u[23];
-        }
+        y[i] += f[a * 3];
+        y[i + 1] += f[a * 3 + 1];
+        y[i + 2] += f[a * 3 + 2];
       }
     }
   }
