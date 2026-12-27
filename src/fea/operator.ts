@@ -24,6 +24,8 @@ export interface CellSet {
   lattice: Int32Array;
   /** Cells around each node: 8 per node, -1 where there is none. Slot c: the cell that has the node as corner c. */
   around: Int32Array;
+  /** Some places have several nodes: the two sides of a gap, or pieces that only touch. */
+  split: boolean;
 }
 
 /**
@@ -115,6 +117,8 @@ export class Operator {
     const at = (j: number): number => {
       const key = lattice[j * 3] - x + 3 * (lattice[j * 3 + 1] - y) + 9 * (lattice[j * 3 + 2] - z);
       let s = slot[key];
+      // Where a gap ends, both of its sides can be neighbours of one node.
+      if (s >= 0 && cols[s] !== j) for (s = count - 1; s >= 0 && cols[s] !== j; ) s--;
       if (s < 0) {
         s = slot[key] = count++;
         cols[s] = j;

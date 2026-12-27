@@ -4,7 +4,7 @@
  */
 
 import { UserError } from "../errors.js";
-import { weldVertices, type Mesh } from "../geometry/mesh.js";
+import { facingOutward, weldVertices, type Mesh } from "../geometry/mesh.js";
 import { computeStats } from "../geometry/stats.js";
 import type { FaceRegion, FaceSelector, Side, Vec3 } from "./types.js";
 
@@ -67,7 +67,8 @@ class Surface {
   }
 }
 
-export function resolveFaces(mesh: Mesh, selector: FaceSelector): FaceRegion {
+export function resolveFaces(model: Mesh, selector: FaceSelector): FaceRegion {
+  const mesh = facingOutward(model);
   if (mesh.indices.length === 0) throw new UserError("The model has no surface to select.");
   if ("side" in selector) return selectSide(new Surface(mesh), selector.side);
   if ("point" in selector) return selectPoint(new Surface(weldVertices(mesh)), selector.point, selector.radius);
@@ -160,7 +161,8 @@ function selectPoint(s: Surface, point: Vec3, radius?: number): FaceRegion {
   // On a curved face, keep the prism from also reaching the far side.
   prism.push({ n: [-n[0], -n[1], -n[2]], d: -dot(n, point) + radius + best });
   const picked = face.map((t) => clip(s.corners(t), prism)).filter((p) => p !== null);
-  return region(picked.length > 0 ? picked : face.map((t) => s.corners(t)));
+  if (picked.length === 0) throw new UserError(`The ${radius} mm spot at ${fmt(point)} lies beside the face nearest to it, ${best.toFixed(1)} mm away. Move it onto the model or make it larger.`);
+  return region(picked);
 }
 
 /** The flat face around `seed`, or the whole curved face when `seed` is one facet of a curve. */

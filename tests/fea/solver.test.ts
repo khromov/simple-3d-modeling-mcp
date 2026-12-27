@@ -308,7 +308,7 @@ describe("setups that need attention", () => {
     const calm = run(0.1, 23);
     expect(calm).not.toMatch(/softens|strength of|tenth/);
     expect(run(0.1, 70)).toMatch(/softens \(80 °C\)/);
-    expect(run(0.1, 40)).toMatch(/tests at 23 °C/);
+    expect(run(0.1, 40)).toMatch(/measured at about 23 °C[\s\S]*softer and weaker/);
     expect(run(8, 23)).toMatch(/over 50% of the strength[\s\S]*over a tenth of its length/);
   });
 });

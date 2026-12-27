@@ -248,7 +248,8 @@ function coarsen(level: Level): Level {
   const nb = bs * bs, np = bs * 6;
   const cols = new Int32Array(level.maxRow), blocks = new Float64Array(level.maxRow * nb);
   const rigid = new Float64Array(np), temp = new Float64Array(np);
-  const slotOf = new Int32Array(groups).fill(-1), slots = new Int32Array(Math.max(64, level.maxRow));
+  const slotOf = new Int32Array(groups).fill(-1), firstSlots = new Int32Array(Math.max(64, level.maxRow));
+  let slots = firstSlots;
   let sums = new Float64Array(slots.length * np);
 
   // Rigid motions smoothed by one Jacobi step: P = (1 - ω D⁻¹ A) P₀.
@@ -303,6 +304,11 @@ function coarsen(level: Level): Level {
         let s = slotOf[g];
         if (s < 0) {
           s = slotOf[g] = used;
+          if (used === slots.length) {
+            const longer = new Int32Array(slots.length * 2);
+            longer.set(slots);
+            slots = longer;
+          }
           slots[used++] = g;
           if (used * np > sums.length) {
             const bigger = new Float64Array(sums.length * 2);
@@ -483,7 +489,7 @@ export class Multigrid {
     const { lattice, nodes } = op.cells;
     const slot = new Int32Array(27);
     let level = finishLevel({
-      nodes, bs: 3, lattice, maxRow: 27, scale: 1,
+      nodes, bs: 3, lattice, maxRow: op.cells.split ? 64 : 27, scale: 1,
       center: Float64Array.from(lattice, (v, i) => v * h[i % 3]),
       apply: (x, y) => op.apply(x, y),
       row: (i, cols, blocks) => op.row(i, cols, blocks, slot),

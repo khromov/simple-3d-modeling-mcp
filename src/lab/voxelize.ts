@@ -30,6 +30,22 @@ export interface CutCells {
   weights: Float64Array;
 }
 
+/**
+ * Places where the model has a gap too narrow for the grid: both sides lie in the same
+ * cell or in neighbouring ones, so without further care they would count as joined.
+ */
+export interface NarrowGaps {
+  /** The cells on either side. */
+  below: Int32Array;
+  above: Int32Array;
+  /** The cell that has the whole gap inside, or -1 when the gap lies between `below` and `above`. */
+  within: Int32Array;
+  /** Width in mm. */
+  width: Float32Array;
+  /** 1 where much of the cell shows the gap, 0 at its slanted or ragged edges. */
+  clear: Uint8Array;
+}
+
 /** A {@link VoxelGrid} with what the rays learned about wall thickness. */
 export interface VoxelModel extends VoxelGrid {
   /** Share of the surface (0 to 1) that belongs to walls too thin for this grid: under two cells, or under four when slanted. */
@@ -39,7 +55,11 @@ export interface VoxelModel extends VoxelGrid {
   /** Median wall thickness in mm, by surface area. */
   typical: number;
   cuts?: CutCells;
+  gaps: NarrowGaps;
 }
+
+/** Narrower gaps close up when printing; slicers join them too. */
+const CLOSED_GAP = 0.05;
 
 /** Rays per cell and axis (so squared per cell face). */
 const RAYS = 6;
@@ -235,6 +255,8 @@ export function voxelize(mesh: Mesh, print: PrintSettings, opts: VoxelizeOptions
   const thickness: number[] = [], thicknessWeight: number[] = [];
   let thinArea = 0, facingArea = 0;
   const bundles: Hits[] = [];
+  /** Per place (cell · 6 + 2 · axis + 1 when inside the cell): rays that cross the gap there, and its smallest width. */
+  const gaps = new Map<number, { rays: number; width: number }>();
 
   for (let d = 0; d < 3; d++) {
     const depth = d === up ? print.topBottomLayers * print.layerHeight : print.walls * print.lineWidth;
@@ -259,10 +281,25 @@ export function voxelize(mesh: Mesh, print: PrintSettings, opts: VoxelizeOptions
       for (let x = 0; x < na; x++) {
         const r = x + na * y;
         const base = Math.floor(x / RAYS) * stride[a] + Math.floor(y / RAYS) * stride[b];
-        let depthCount = 0, enter = -1;
+        let depthCount = 0, enter = -1, left = -1;
         for (let q = hits.start[r]; q < hits.start[r + 1]; q++) {
           depthCount += hits.turn[q];
-          if (depthCount > 0 && enter < 0) enter = q;
+          if (depthCount > 0 && enter < 0) {
+            enter = q;
+            const width = left < 0 ? 0 : hits.position[q] - hits.position[left];
+            if (width > CLOSED_GAP && width < 2 * cell[d] && Math.min(hits.facing[q], hits.facing[left]) > 0.57) {
+              const lo = Math.floor((hits.position[left] - min[d]) / cell[d] - 1e-6), hi = Math.floor((hits.position[q] - min[d]) / cell[d] + 1e-6);
+              if (hi - lo <= 1 && lo >= (hi === lo ? 1 : 0) && hi < n[d] - (hi === lo ? 1 : 0)) {
+                const key = (base + lo * stride[d]) * 6 + 2 * d + (hi === lo ? 1 : 0);
+                const gap = gaps.get(key);
+                if (!gap) gaps.set(key, { rays: 1, width });
+                else {
+                  gap.rays++;
+                  gap.width = Math.min(gap.width, width);
+                }
+              }
+            }
+          }
           if (depthCount > 0 || enter < 0) continue;
           const from = hits.position[enter], to = hits.position[q];
           const s0 = from + hits.skin[enter], s1 = to - hits.skin[q];
@@ -284,6 +321,7 @@ export function voxelize(mesh: Mesh, print: PrintSettings, opts: VoxelizeOptions
             }
           }
           enter = -1;
+          left = q;
         }
       }
     }
@@ -309,7 +347,17 @@ export function voxelize(mesh: Mesh, print: PrintSettings, opts: VoxelizeOptions
   };
   const thinnest = quantile(0.02), typical = quantile(0.5);
   const cuts = opts.cuts ? cutCells({ ...grid, fill, shell }, bundles) : undefined;
-  return { ...grid, fill, shell, cuts, thinShare: facingArea > 0 ? thinArea / facingArea : 0, thinnest, typical };
+  const seen = [...gaps].sort(([p], [q]) => p - q);
+  const narrow: NarrowGaps = { below: new Int32Array(seen.length), above: new Int32Array(seen.length), within: new Int32Array(seen.length).fill(-1), width: new Float32Array(seen.length), clear: new Uint8Array(seen.length) };
+  seen.forEach(([key, { width, rays }], i) => {
+    narrow.clear[i] = rays >= (RAYS * RAYS) / 4 ? 1 : 0;
+    const c = Math.floor(key / 6), step = stride[Math.floor((key % 6) / 2)];
+    if (key % 2 === 1) narrow.within[i] = c;
+    narrow.below[i] = key % 2 === 1 ? c - step : c;
+    narrow.above[i] = c + step;
+    narrow.width[i] = width;
+  });
+  return { ...grid, fill, shell, cuts, gaps: narrow, thinShare: facingArea > 0 ? thinArea / facingArea : 0, thinnest, typical };
 }
 
 /** Cells between these fills get their own shape; fuller ones count as whole. */

@@ -1,6 +1,6 @@
 /** Runs a force test as the user or the AI described it (a StressSetup). */
 
-import type { Mesh } from "../geometry/mesh.js";
+import { facingOutward, type Mesh } from "../geometry/mesh.js";
 import { resolveFaces } from "../lab/faces.js";
 import { infillStiffness, resolveMaterial } from "../lab/materials.js";
 import type { StressResult, StressSetup } from "../lab/types.js";
@@ -29,5 +29,6 @@ export function stressModel(mesh: Mesh, setup: StressSetup): StressModel {
 
 /** Blocks until done; servers use StressService instead. */
 export function solveStress(mesh: Mesh, setup: StressSetup, opts: { onProgress?: (progress: number) => void } = {}): StressResult {
-  return solveModel(mesh, stressModel(mesh, setup), opts);
+  const outward = facingOutward(mesh);
+  return solveModel(outward, stressModel(outward, setup), opts);
 }

@@ -100,6 +100,9 @@ export function verdict(summary: StressSummary, where = `at ${list(summary.safet
   const first = `${summary.weakestIn === "layer bond" ? "the layers would come apart" : "the plastic would give"} first ${where}.`;
   if (s < 1) return { word: "Breaks", level: "bad", text: `The load is ${(1 / s).toFixed(1)}× what the part can take; ${first}`, noForecast: "the part does not hold the load in the first place." };
   if (s < 2) return { word: "Risky", level: "warn", text: `Holds only ${s.toFixed(1)}× this load, and printed parts vary more than that; ${first}` };
+  if (summary.warm) {
+    return { word: "Holds when cool", level: "warn", text: `Holds about ${times(s)} this load at room temperature, but less at ${summary.warm.temperature} °C, where the plastic is softer and weaker by an amount that is not known here; ${first}` };
+  }
   if (s < 4) return { word: "Probably fine", level: "good", text: `Holds about ${s.toFixed(1)}× this load. Aim for 4× for something that carries weight for years or could hurt someone; ${first}` };
   return { word: "Strong enough", level: "good", text: `Holds about ${times(s)} this load; ${first}` };
 }

@@ -78,6 +78,10 @@ describe("resolveFaces", () => {
     close(r.center, [90, 20, 5]);
   });
 
+  it("does not turn a patch beside the face into the whole face", () => {
+    expect(() => resolveFaces(plate, { point: [104, 20, 5], radius: 2 })).toThrow(/lies beside the face nearest to it, 4\.0 mm away/);
+  });
+
   it("cuts the patch off at the edge of the face", () => {
     const r = resolveFaces(plate, { point: [100, 20, 5], radius: 4 });
     expect(r.area).toBeCloseTo((Math.PI * 16) / 2, 1);

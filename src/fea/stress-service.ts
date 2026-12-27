@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { UserError } from "../errors.js";
-import type { Mesh } from "../geometry/mesh.js";
+import { facingOutward, type Mesh } from "../geometry/mesh.js";
 import type { StressResult, StressSetup } from "../lab/types.js";
 import { stressModel } from "./solve.js";
 import type { StressModel } from "./solver.js";
@@ -63,21 +63,22 @@ export class StressService {
     this.timeoutMs = opts.timeoutMs ?? 300_000;
   }
 
-  async run(mesh: Mesh, setup: StressSetup, opts: StressRunOptions = {}): Promise<StressResult> {
+  async run(model: Mesh, setup: StressSetup, opts: StressRunOptions = {}): Promise<StressResult> {
     const { key, onProgress, signal } = opts;
+    const mesh = facingOutward(model);
     if (this.disposed) throw new Error("Stress service disposed");
     if (signal?.aborted) throw cancelled(signal);
     const cacheKey = key === undefined ? undefined : `${key}\0${JSON.stringify(setup)}`;
     const cached = this.cached(cacheKey);
     if (cached) return cached;
-    const model = stressModel(mesh, setup); // problems with the selection surface right away
+    const job = stressModel(mesh, setup); // problems with the selection surface right away
     return new Promise<StressResult>((resolve, reject) => {
       const cancel = () => this.cancel(task, cancelled(signal!));
       const done = <T>(fn: (value: T) => void) => (value: T) => {
         signal?.removeEventListener("abort", cancel);
         fn(value);
       };
-      const task: Task = { id: this.nextId++, mesh, model, cacheKey, onProgress, resolve: done(resolve), reject: done(reject) };
+      const task: Task = { id: this.nextId++, mesh, model: job, cacheKey, onProgress, resolve: done(resolve), reject: done(reject) };
       signal?.addEventListener("abort", cancel, { once: true });
       this.queue.push(task);
       this.pump();

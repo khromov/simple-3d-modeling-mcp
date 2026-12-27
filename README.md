@@ -154,6 +154,7 @@ A finite element simulation of the printed part. Pick what the part is attached 
 - The part is split into small cells: solid walls and top/bottom layers, softer infill, and weaker bonds between layers
 - Material data comes from data sheets and papers on printed specimens; `src/lab/materials.ts` lists the source of every number and marks the estimates
 - Long-term sag is extrapolated from creep tests that lasted hours to weeks
+- Slits and gaps stay open even when they are narrower than the cells, but their sides cannot push against each other as they would in reality
 
 **Treat the results as estimates.** Real prints vary with temperature, cooling, moisture and age. The simulation assumes small movements, does not cover flexible plastics such as TPU, and is least certain at sharp inner corners and right at supports. Test the real part before trusting it with anything valuable, and never rely on it where someone could get hurt.
 

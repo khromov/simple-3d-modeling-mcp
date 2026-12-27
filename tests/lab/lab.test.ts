@@ -3,7 +3,7 @@ import { UserError } from "../../src/errors.js";
 import { bendScale, BREAKS_COLOR, loadColor, loadScale } from "../../src/lab/colors.js";
 import { Lab, type LabMessage } from "../../src/lab/lab.js";
 import { fieldMesh, renderStressPng } from "../../src/lab/picture.js";
-import { describeResult, describeSetup } from "../../src/lab/report.js";
+import { describeResult, describeSetup, verdict } from "../../src/lab/report.js";
 import { defaultSetup, parseWith, selectorSchema, setupSchema } from "../../src/lab/setup.js";
 import { decodePng } from "../../src/rendering/png.js";
 import { parseView } from "../../src/rendering/camera.js";
@@ -143,6 +143,13 @@ describe("result picture and text", () => {
     expect(describeResult(defaultSetup(), { ...summary, safetyElsewhere: { value: 1.5, at: [0, 0, 0] } }, 1)).toContain("holds 1.5×, which is little margin for a printed part.");
     // When the rest fails as well, there is nothing to soften.
     expect(describeResult(defaultSetup(), { ...summary, safetyElsewhere: { value: 0.9, at: [0, 0, 0] } }, 1)).toMatch(/^Breaks/);
+  });
+
+  it("does not promise strength in the warm that was measured cool", () => {
+    const { summary } = fakeResult({ safetyFactor: { value: 5, at: [0, 0, 0] }, safetyElsewhere: { value: 5, at: [0, 0, 0] } });
+    expect(verdict(summary).word).toBe("Strong enough");
+    expect(verdict({ ...summary, warm: { temperature: 60 } })).toMatchObject({ word: "Holds when cool", level: "warn" });
+    expect(verdict({ ...summary, warm: { temperature: 60 }, safetyFactor: { value: 0.5, at: [0, 0, 0] }, safetyElsewhere: { value: 0.5, at: [0, 0, 0] } }).word).toBe("Breaks");
   });
 
   it("says how much surface each place covers", () => {

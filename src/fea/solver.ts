@@ -121,7 +121,7 @@ class Grid {
   /** Grid cell of each cell in `cells`. */
   readonly source: Int32Array;
 
-  constructor(voxels: VoxelModel, scale: Float32Array, part: Int32Array, keep: (part: number) => boolean) {
+  constructor(voxels: VoxelModel, scale: Float32Array, part: Int32Array, keep: (part: number) => boolean, opened: Opened) {
     this.voxels = voxels;
     const [nx, ny, nz] = voxels.n;
     const total = nx * ny * nz;
@@ -151,7 +151,7 @@ class Grid {
     // Number the nodes in grid order, which keeps neighbours close in memory.
     let nodes = 0;
     for (let g = 0; g < nodeOf.length; g++) if (nodeOf[g] === 0) nodeOf[g] = nodes++;
-    const lattice = new Int32Array(nodes * 3), around = new Int32Array(nodes * 8).fill(-1);
+    const lattice = new Int32Array(nodes * 3);
     for (let g = 0; g < nodeOf.length; g++) {
       const i = nodeOf[g];
       if (i < 0) continue;
@@ -159,11 +159,89 @@ class Grid {
       lattice[i * 3 + 1] = Math.floor(g / (nx + 1)) % (ny + 1);
       lattice[i * 3 + 2] = Math.floor(g / ((nx + 1) * (ny + 1)));
     }
-    for (let q = 0; q < corners.length; q++) {
-      corners[q] = nodeOf[corners[q]];
-      around[corners[q] * 8 + (q & 7)] = q >> 3;
+    const copies = this.splitNodes(corners, opened);
+    for (let q = 0; q < corners.length; q++) corners[q] = nodeOf[corners[q]];
+    // Further nodes in the same places, for cells that must not share the first one.
+    const more: number[] = [];
+    for (const [at, own] of copies) {
+      const ids = new Map<number, number>([[0, corners[at[0]]]]);
+      at.forEach((q, i) => {
+        let id = ids.get(own[i]);
+        if (id === undefined) {
+          id = nodes + more.length;
+          ids.set(own[i], id);
+          more.push(corners[at[0]]);
+        }
+        corners[q] = id;
+      });
     }
-    this.cells = { count, nodes, corners, scale: values, lattice, around, own: new Int32Array(count).fill(-1), matrices: new Float64Array(0) };
+    const allNodes = nodes + more.length;
+    const everyLattice = new Int32Array(allNodes * 3), everyAround = new Int32Array(allNodes * 8).fill(-1);
+    everyLattice.set(lattice);
+    more.forEach((first, i) => everyLattice.set(lattice.subarray(first * 3, first * 3 + 3), (nodes + i) * 3));
+    for (let q = 0; q < corners.length; q++) everyAround[corners[q] * 8 + (q & 7)] = q >> 3;
+    this.cells = { count, nodes: allNodes, corners, scale: values, lattice: everyLattice, around: everyAround, split: more.length > 0, own: new Int32Array(count).fill(-1), matrices: new Float64Array(0) };
+  }
+
+  /**
+   * Cells share the nodes where they meet, which joins them. That is wrong for the two
+   * sides of a gap and for pieces that only touch along an edge. Returns the places
+   * concerned: which entries of `corners` are there, and a group number for each.
+   */
+  private splitNodes(corners: Int32Array, { faces, cells }: Opened): [number[], number[]][] {
+    const [nx, ny] = this.voxels.n;
+    const row = nx + 1, layer = row * (this.voxels.n[1] + 1);
+    const first = new Map<number, number>(), special = new Set<number>();
+    if (new Set(this.part).size > 1) {
+      for (let q = 0; q < corners.length; q++) {
+        const part = this.part[q >> 3], known = first.get(corners[q]);
+        if (known === undefined) first.set(corners[q], part);
+        else if (known !== part) special.add(corners[q]);
+      }
+    }
+    const gaps = new Set<number>();
+    for (const key of faces) {
+      // The four corners of the face between the two cells.
+      const c = Math.floor(key / 3), axis = key % 3;
+      const g = (c % nx) + row * (Math.floor(c / nx) % ny) + layer * Math.floor(c / (nx * ny)) + [1, row, layer][axis];
+      const [u, v] = [[row, layer], [1, layer], [1, row]][axis];
+      for (const at of [g, g + u, g + v, g + u + v]) gaps.add(at);
+    }
+    for (const c of cells) {
+      // Along a slanted gap, cells on opposite sides meet at the corners of the ones left out.
+      const g = (c % nx) + row * (Math.floor(c / nx) % ny) + layer * Math.floor(c / (nx * ny));
+      for (let a = 0; a < 8; a++) gaps.add(g + (a & 1) + row * ((a >> 1) & 1) + layer * (a >> 2));
+    }
+    if (gaps.size === 0 && special.size === 0) return [];
+    const here = new Map<number, number[]>();
+    for (let q = 0; q < corners.length; q++) {
+      if (!special.has(corners[q]) && !gaps.has(corners[q])) continue;
+      const list = here.get(corners[q]);
+      if (list) list.push(q);
+      else here.set(corners[q], [q]);
+    }
+    const result: [number[], number[]][] = [];
+    const strides = [1, nx, nx * ny];
+    for (const [g, at] of here) {
+      const group = at.map((_, i) => i);
+      const find = (i: number): number => (group[i] === i ? i : (group[i] = find(group[i])));
+      for (let i = 0; i < at.length; i++) {
+        for (let j = i + 1; j < at.length; j++) {
+          const a = this.source[at[i] >> 3], b = this.source[at[j] >> 3];
+          if (this.part[at[i] >> 3] !== this.part[at[j] >> 3]) continue;
+          // Next to a gap only cells that meet face to face, on the same side, hold together.
+          if (gaps.has(g)) {
+            const axis = strides.indexOf(Math.abs(a - b));
+            const sameFace = [1, 2, 4].includes((at[i] & 7) ^ (at[j] & 7));
+            if (axis < 0 || !sameFace || faces.has(pairKey(Math.min(a, b), axis))) continue;
+          }
+          group[find(j)] = find(i);
+        }
+      }
+      const roots = [...new Set(at.map((_, i) => find(i)))];
+      if (roots.length > 1) result.push([at, at.map((_, i) => roots.indexOf(find(i)))]);
+    }
+    return result;
   }
 
   /** Works out the matrices of the cells that the surface cuts through. */
@@ -179,9 +257,10 @@ class Grid {
   /**
    * The cell a surface point belongs to: the one it lies in, nudged inwards along
    * `normal`, or else the nearest one in use. -1 when there is none within reach,
-   * -2 when the point is on a piece that was left out.
+   * -2 when the point is on a piece that was left out. Next to gaps, `facing` (which way
+   * the surface looks there) keeps it from picking a cell on the other side.
    */
-  locate(p: ArrayLike<number>, offset: number, normal?: ArrayLike<number>): number {
+  locate(p: ArrayLike<number>, offset: number, normal?: ArrayLike<number>, facing = normal): number {
     const { n, h, origin, fill } = this.voxels;
     const t = [0, 1, 2].map((k) => (p[offset + k] - origin[k]) / h[k] - (normal ? normal[offset + k] * 0.01 : 0));
     const cell = t.map((v, k) => Math.min(n[k] - 1, Math.max(0, Math.floor(v))));
@@ -196,7 +275,12 @@ class Grid {
             if (e === -1) continue;
             const dx = Math.max(x - t[0], t[0] - x - 1, 0), dy = Math.max(y - t[1], t[1] - y - 1, 0), dz = Math.max(z - t[2], t[2] - z - 1, 0);
             const far = Math.sqrt(dx * dx + dy * dy + dz * dz);
-            const cost = (far < 1e-3 ? 0 : far) - fill[c] * 0.01;
+            let cost = (far < 1e-3 ? 0 : far) - fill[c] * 0.01;
+            const within = [x, y, z].every((v, k) => t[k] > v + 1e-3 && t[k] < v + 1 - 1e-3);
+            if (this.cells.split && facing && !within) {
+              const ahead = (x + 0.5 - t[0]) * h[0] * facing[offset] + (y + 0.5 - t[1]) * h[1] * facing[offset + 1] + (z + 0.5 - t[2]) * h[2] * facing[offset + 2];
+              if (ahead > 0.3 * Math.min(...h)) cost += 2;
+            }
             if (cost >= bestCost) continue;
             bestCost = cost;
             best = e;
@@ -233,8 +317,90 @@ class Grid {
   }
 }
 
-/** Numbers the groups of cells that touch face to face. Cells meeting at an edge only would act as a hinge. */
-function findParts(voxels: VoxelModel, scale: Float32Array): { part: Int32Array; count: number } {
+/** Where narrow gaps were opened. */
+interface Opened {
+  /** Faces between neighbouring cells on either side of a gap, see {@link pairKey}. */
+  faces: Set<number>;
+  /** Cells left out because the gap runs through them. */
+  cells: Set<number>;
+}
+
+/** Names the face between a grid cell and the next one along an axis. */
+const pairKey = (cell: number, axis: number): number => cell * 3 + axis;
+
+/** This many steps from cell to cell around a gap still count as its bottom: then it is a groove, not a slit. */
+const GROOVE_STEPS = 12;
+const MAX_GAP_CHECKS = 1500;
+const AROUND = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z) => [x, y, z]))).filter((d) => d.some((v) => v !== 0));
+
+/**
+ * Keeps the two sides of narrow gaps apart. Grooves, such as engraved text, stay as they
+ * are: around their bottom the sides hold together anyway. Where the plastic does not
+ * connect them within a few cells, the gap is opened: cells that have it inside are left
+ * out, and neighbours on either side are kept apart. Returns the smallest gap opened.
+ */
+function openGaps({ n, gaps }: VoxelModel, usable: (cell: number) => boolean, opened: Opened): number | undefined {
+  const count = gaps.width.length;
+  if (count === 0) return undefined;
+  const [nx, ny] = n, strides = [1, nx, nx * ny];
+  const blocked = new Set<number>(), apart = new Set<number>();
+  for (let i = 0; i < count; i++) {
+    if (gaps.within[i] >= 0) blocked.add(gaps.within[i]);
+    else apart.add(pairKey(gaps.below[i], strides.indexOf(gaps.above[i] - gaps.below[i])));
+  }
+  const connected = (from: number, to: number): boolean => {
+    const seen = new Set([from]);
+    let edge = [from];
+    for (let step = 0; step < GROOVE_STEPS && edge.length > 0; step++) {
+      const next: number[] = [];
+      for (const c of edge) {
+        const at = [c % nx, Math.floor(c / nx) % ny, Math.floor(c / (nx * ny))];
+        for (let axis = 0; axis < 3; axis++) {
+          for (const way of [-1, 1]) {
+            if (at[axis] + way < 0 || at[axis] + way >= n[axis]) continue;
+            const d = c + way * strides[axis];
+            if (seen.has(d) || blocked.has(d) || !usable(d) || apart.has(pairKey(Math.min(c, d), axis))) continue;
+            if (d === to) return true;
+            seen.add(d);
+            next.push(d);
+          }
+        }
+      }
+      edge = next;
+    }
+    return false;
+  };
+  // Neighbouring places have the same answer, so a sample does for large gaps.
+  const { below, above, within, width, clear } = gaps;
+  const sure: number[] = [], unsure: number[] = [];
+  for (let i = 0; i < count; i++) (clear[i] && usable(below[i]) && usable(above[i]) ? sure : unsure).push(i);
+  const every = Math.ceil(sure.length / MAX_GAP_CHECKS);
+  const openAt = new Set<number>();
+  let open = false, narrowest: number | undefined;
+  const separate = (i: number) => {
+    openAt.add(within[i] >= 0 ? within[i] : below[i]);
+    if (within[i] >= 0) opened.cells.add(within[i]);
+    else opened.faces.add(pairKey(below[i], strides.indexOf(above[i] - below[i])));
+  };
+  sure.forEach((i, k) => {
+    if (k % every === 0) open = !connected(below[i], above[i]);
+    if (!open) return;
+    separate(i);
+    narrowest = Math.min(narrowest ?? Infinity, width[i]);
+  });
+  // At the rim of the part and along slanted gaps there is too little to go by: do as the places next to it.
+  for (let round = 0; round < 3 && openAt.size > 0; round++) {
+    for (const i of unsure) {
+      const c = within[i] >= 0 ? within[i] : below[i];
+      if (openAt.has(c)) separate(i);
+      else for (const [x, y, z] of AROUND) if (openAt.has(c + x + nx * (y + ny * z))) { separate(i); break; }
+    }
+  }
+  return narrowest;
+}
+
+/** Numbers the groups of cells that touch face to face, except across a gap. */
+function findParts(voxels: VoxelModel, scale: Float32Array, { faces }: Opened): { part: Int32Array; count: number } {
   const [nx, ny, nz] = voxels.n;
   const part = new Int32Array(nx * ny * nz).fill(-1);
   const stack: number[] = [];
@@ -246,17 +412,17 @@ function findParts(voxels: VoxelModel, scale: Float32Array): { part: Int32Array;
     while (stack.length) {
       const c = stack.pop()!;
       const x = c % nx, y = Math.floor(c / nx) % ny, z = Math.floor(c / (nx * ny));
-      const visit = (inside: boolean, d: number) => {
-        if (!inside || part[d] >= 0 || voxels.fill[d] < MIN_FILL || scale[d] < MIN_SCALE) return;
+      const visit = (inside: boolean, d: number, axis: number) => {
+        if (!inside || faces.has(pairKey(Math.min(c, d), axis)) || part[d] >= 0 || voxels.fill[d] < MIN_FILL || scale[d] < MIN_SCALE) return;
         part[d] = count;
         stack.push(d);
       };
-      visit(x > 0, c - 1);
-      visit(x < nx - 1, c + 1);
-      visit(y > 0, c - nx);
-      visit(y < ny - 1, c + nx);
-      visit(z > 0, c - nx * ny);
-      visit(z < nz - 1, c + nx * ny);
+      visit(x > 0, c - 1, 0);
+      visit(x < nx - 1, c + 1, 0);
+      visit(y > 0, c - nx, 1);
+      visit(y < ny - 1, c + nx, 1);
+      visit(z > 0, c - nx * ny, 2);
+      visit(z < nz - 1, c + nx * ny, 2);
     }
     count++;
   }
@@ -311,9 +477,13 @@ function setUp(mesh: Mesh, model: StressModel, maxCells: number): Setup {
     scale[c] = voxels.shell[c] + (1 - voxels.shell[c]) * model.infillStiffness;
     weight += voxels.fill[c] * volume * cellDensity(voxels.shell[c], material, print);
   }
-  const { part, count: parts } = findParts(voxels, scale);
+  const opened: Opened = { faces: new Set(), cells: new Set() };
+  const usable = (c: number) => voxels.fill[c] >= MIN_FILL && scale[c] >= MIN_SCALE;
+  const gap = openGaps(voxels, usable, opened);
+  for (const c of opened.cells) scale[c] = 0;
+  const { part, count: parts } = findParts(voxels, scale, opened);
   if (parts === 0) throw new UserError("The model has no solid parts to calculate. Check that it is a closed 3D shape.");
-  const everything = new Grid(voxels, scale, part, () => true);
+  const everything = new Grid(voxels, scale, part, () => true, opened);
 
   // Only pieces with a support can carry anything.
   const spacing = Math.min(...voxels.h);
@@ -326,9 +496,14 @@ function setUp(mesh: Mesh, model: StressModel, maxCells: number): Setup {
     }
   }
   if (held.size === 0) throw new UserError("None of the supports touch the part.");
-  const grid = held.size === parts ? everything : new Grid(voxels, scale, part, (p) => held.has(p));
+  const grid = held.size === parts ? everything : new Grid(voxels, scale, part, (p) => held.has(p), opened);
   const { cells } = grid;
   const warnings: string[] = [];
+  if (gap !== undefined) {
+    warnings.push(
+      `Gaps from ${gap.toFixed(gap < 1 ? 2 : 1)} mm are narrower than the cells (${Math.max(...voxels.h).toFixed(1)} mm) and are treated as open. In reality their sides can touch and support each other, and very narrow ones can fuse while printing.`,
+    );
+  }
   if (grid !== everything) {
     let lost = 0;
     let all = 0;
@@ -579,7 +754,9 @@ export function solveModel(mesh: Mesh, model: StressModel, opts: { onProgress?: 
   if (tooWarm) {
     warnings.push(`${model.temperature} °C is close to or above the temperature where ${material.name} softens (${material.glassTransition} °C). Expect it to be far weaker and to sag far more than shown.`);
   } else if (model.temperature > creep.temperature + 8) {
-    warnings.push(`The sag figures come from tests at ${creep.temperature} °C. At ${model.temperature} °C ${material.name} sags faster.`);
+    warnings.push(
+      `Stiffness, strength and sag were measured at about ${creep.temperature} °C. At ${model.temperature} °C ${material.name} is softer and weaker than calculated here, and sags faster.`,
+    );
   } else if (model.temperature < creep.temperature - 15) {
     warnings.push(`The material data is for about ${creep.temperature} °C. At ${model.temperature} °C ${material.name} is stiffer but more brittle.`);
   }
@@ -599,6 +776,7 @@ export function solveModel(mesh: Mesh, model: StressModel, opts: { onProgress?: 
       peakAt,
       safetyElsewhere: safety(elsewhere < 0 ? peakUse : elsewhere),
       weakestIn: byLayerBond ? "layer bond" : "plastic",
+      ...(!tooWarm && model.temperature > creep.temperature + 8 && { warm: { temperature: model.temperature } }),
       ...(tooWarm && { tooWarm: { temperature: model.temperature, softensAt: material.glassTransition, material: material.name, losesShape: !material.semicrystalline } }),
       sag,
       weight: weight * 1000,
@@ -904,7 +1082,22 @@ function conjugateGradients(op: Operator, multigrid: Multigrid, load: Float64Arr
   return { iterations, residual: Math.sqrt(dot(r, r)) / size };
 }
 
-function evaluateField(grid: Grid, cornerStress: Float64Array, cut: CutElement, u: Float64Array, surface: { positions: Float32Array }, material: Material, print: PrintSettings) {
+function vertexNormals({ positions: p, indices }: { positions: Float32Array; indices: Uint32Array }): Float32Array {
+  const normals = new Float32Array(p.length);
+  for (let t = 0; t < indices.length; t += 3) {
+    const [a, b, c] = [indices[t] * 3, indices[t + 1] * 3, indices[t + 2] * 3];
+    const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+    const n = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+    for (const v of [a, b, c]) for (let k = 0; k < 3; k++) normals[v + k] += n[k];
+  }
+  for (let i = 0; i < normals.length; i += 3) {
+    const l = Math.hypot(normals[i], normals[i + 1], normals[i + 2]) || 1;
+    for (let k = 0; k < 3; k++) normals[i + k] /= l;
+  }
+  return normals;
+}
+
+function evaluateField(grid: Grid, cornerStress: Float64Array, cut: CutElement, u: Float64Array, surface: { positions: Float32Array; indices: Uint32Array }, material: Material, print: PrintSettings) {
   const { cells, voxels, source } = grid;
   const nodal = nodalStress(cells, source, voxels, cornerStress, cut, u);
   const count = surface.positions.length / 3;
@@ -914,8 +1107,9 @@ function evaluateField(grid: Grid, cornerStress: Float64Array, cut: CutElement, 
   // Shear stresses that slide layers over each other, in strain order xy, yz, zx.
   const [shear1, shear2] = up === 0 ? [3, 5] : up === 1 ? [3, 4] : [4, 5];
   let peakStress = 0, peakUse = 0, peakMove = 0, byLayerBond = false;
+  const facing = cells.split ? vertexNormals(surface) : undefined;
   for (let i = 0; i < count; i++) {
-    const e = grid.locate(surface.positions, i * 3);
+    const e = grid.locate(surface.positions, i * 3, undefined, facing);
     if (e < 0) continue; // a piece nothing holds: shown in place, without stress
     grid.weights(e, surface.positions, i * 3, w8, 0, true);
     s.fill(0);
