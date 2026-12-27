@@ -69,6 +69,7 @@ function sampleViewerServer(): Plugin {
             "/source/": api,
             "/model/": api,
             "/open-in-slicer/": api,
+            "/lab/": api,
           },
         },
       };

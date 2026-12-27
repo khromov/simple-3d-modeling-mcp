@@ -5,6 +5,8 @@
  * /open-in-slicer/:version?slicer=…
  */
 
+import type { StressSetup, StressStatus } from "../../../src/lab/types.js";
+
 export interface HistoryEntry {
   version: number;
   title: string;
@@ -30,7 +32,27 @@ export interface ModelHistory {
   versions: HistoryEntry[];
 }
 
-export type ServerMessage = ModelUpdate | ModelHistory;
+/** Someone (another page or the AI) changed the force test of a version. */
+export interface StressSetupMessage {
+  type: "stress-setup";
+  version: number;
+  setup: StressSetup;
+}
+
+export interface StressStatusMessage {
+  type: "stress-status";
+  version: number;
+  status: StressStatus;
+}
+
+/** The AI ran a test: bring the page to where its result shows. */
+export interface ShowMode {
+  type: "show-mode";
+  mode: "model" | "table" | "stress";
+}
+
+export type LabMessage = StressSetupMessage | StressStatusMessage | ShowMode;
+export type ServerMessage = ModelUpdate | ModelHistory | LabMessage;
 
 /** GET /source/:version (404 when the version has none); ModelSource in src/viewer/viewer-state.ts. */
 export interface ModelSource {

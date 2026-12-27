@@ -5,7 +5,9 @@
   import Export from "./components/Export.svelte";
   import History from "./components/History.svelte";
   import Section from "./components/Section.svelte";
+  import Sidebar from "./components/Sidebar.svelte";
   import TopBar from "./components/TopBar.svelte";
+  import type { Mode } from "./components/ModeSwitch.svelte";
   import Viewport from "./components/Viewport.svelte";
   import { ViewerConnection } from "./lib/connection.svelte.js";
   import { modelTitle } from "./lib/format.js";
@@ -53,7 +55,21 @@
     }
   }
 
-  const connection = new ViewerConnection(showUpdate);
+  // The mode is in the address, so a reload stays in it.
+  const modeFromUrl = (): Mode => (location.hash === "#table" ? "table" : location.hash === "#stress" ? "stress" : "model");
+  let wanted = $state<Mode>(modeFromUrl());
+  /** 2D designs can only be looked at; the wanted mode comes back with the next 3D model. */
+  const mode = $derived<Mode>(model?.info.is2D ? "model" : wanted);
+  function selectMode(next: Mode) {
+    wanted = next;
+    history.replaceState(null, "", next === "model" ? location.pathname : `#${next}`);
+  }
+
+  // Loaded on first use: the physics engine alone is several MB.
+  const loadTable = () => import("./table/TableMode.svelte");
+  const loadStress = () => import("./stress/StressMode.svelte");
+
+  const connection = new ViewerConnection(showUpdate, selectMode);
   $effect(() => {
     connection.connect();
     return () => connection.close();
@@ -68,52 +84,59 @@
 </script>
 
 <div class="app">
-  <TopBar status={connection.status} {dark} ontoggletheme={toggleTheme} />
+  <TopBar status={connection.status} {dark} {mode} flat={model?.info.is2D ?? false} onselectmode={selectMode} ontoggletheme={toggleTheme} />
 
   <main>
-    <Viewport mesh={model?.mesh ?? null} {dark} {modelColor} />
+    {#if mode === "table" && model}
+      {#await loadTable()}
+        <p class="loading">Setting the table…</p>
+      {:then { default: TableMode }}
+        <TableMode {model} {dark} {modelColor} {connection} />
+      {:catch}
+        <p class="loading">The table could not be loaded. Reload the page.</p>
+      {/await}
+    {:else if mode === "stress" && model}
+      {#await loadStress()}
+        <p class="loading">Loading the force test…</p>
+      {:then { default: StressMode }}
+        <StressMode {model} {dark} {modelColor} {connection} />
+      {:catch}
+        <p class="loading">The force test could not be loaded. Reload the page.</p>
+      {/await}
+    {:else}
+      <Viewport mesh={model?.mesh ?? null} {dark} {modelColor} />
 
-    <aside class="sidebar">
-      <Section title="Model">
-        {#snippet aside()}
+      <Sidebar>
+        <Section title="Model">
+          {#snippet aside()}
+            {#if model}
+              <span class="tag">v{model.info.version}</span>
+              <span class="tag">{model.info.is2D ? "2D" : "3D"}</span>
+            {/if}
+          {/snippet}
           {#if model}
-            <span class="tag">v{model.info.version}</span>
-            <span class="tag">{model.info.is2D ? "2D" : "3D"}</span>
+            <p class="title">{model.info.title}</p>
+            {#if model.info.is2D}<p class="meta">Flat shape, shown 1 mm thick</p>{/if}
+          {:else}
+            <p class="title none">No model yet</p>
           {/if}
-        {/snippet}
+        </Section>
+        <Dimensions model={model?.info ?? null} />
+        <History entries={connection.history} active={model?.info.version} onselect={(version) => connection.requestModel(version)} />
+        <Code version={model?.info.version} title={model?.info.title} />
+        <Appearance bind:color={modelColor} />
         {#if model}
-          <p class="title">{model.info.title}</p>
-          {#if model.info.is2D}<p class="meta">Flat shape, shown 1 mm thick</p>{/if}
-        {:else}
-          <p class="title none">No model yet</p>
+          <Export version={model.info.version} />
         {/if}
-      </Section>
-      <Dimensions model={model?.info ?? null} />
-      <History entries={connection.history} active={model?.info.version} onselect={(version) => connection.requestModel(version)} />
-      <Code version={model?.info.version} title={model?.info.title} />
-      <Appearance bind:color={modelColor} />
-      {#if model}
-        <Export version={model.info.version} />
-      {/if}
-    </aside>
+      </Sidebar>
+    {/if}
   </main>
 </div>
 
 <style>
   .app { display: flex; flex-direction: column; height: 100%; }
   main { flex: 1; display: flex; min-height: 0; }
-
-  .sidebar {
-    counter-reset: section;
-    width: 336px;
-    flex: none;
-    display: flex;
-    flex-direction: column;
-    border-left: var(--rule);
-    overflow-y: auto;
-  }
-  /* The last section sits on the bottom edge: no rule needed under it. */
-  .sidebar > :global(:last-child) { border-bottom: 0; }
+  .loading { margin: auto; color: var(--ink-soft); font-size: 15px; }
 
   .title { font-size: 22px; font-weight: 650; line-height: 1.15; letter-spacing: -0.01em; overflow-wrap: anywhere; }
   .title.none { color: var(--ink-faint); }
@@ -125,6 +148,5 @@
     .app { height: auto; }
     main { flex-direction: column; }
     main > :global(.viewport) { flex: none; height: 62vh; }
-    .sidebar { width: auto; border-left: 0; border-top: var(--rule); overflow: visible; }
   }
 </style>

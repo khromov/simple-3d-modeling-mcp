@@ -3,14 +3,19 @@
   import Sun from "@lucide/svelte/icons/sun";
   import type { ConnectionStatus } from "../lib/connection.svelte.js";
   import Logo from "./Logo.svelte";
+  import ModeSwitch, { type Mode } from "./ModeSwitch.svelte";
 
   interface Props {
     status: ConnectionStatus;
     dark: boolean;
+    mode: Mode;
+    /** The model is a 2D design. */
+    flat: boolean;
+    onselectmode: (mode: Mode) => void;
     ontoggletheme: () => void;
   }
 
-  let { status, dark, ontoggletheme }: Props = $props();
+  let { status, dark, mode, flat, onselectmode, ontoggletheme }: Props = $props();
 
   const STATUS_TEXT: Record<ConnectionStatus, string> = {
     connecting: "Connecting…",
@@ -26,6 +31,8 @@
     <Logo size={26} />
     <span class="name">Sketchpad 3D</span>
   </div>
+
+  <ModeSwitch {mode} {flat} onselect={onselectmode} />
 
   <div class="actions">
     <div class={["status", status]} role="status">
