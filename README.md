@@ -22,6 +22,8 @@ Published on npm as `sketchpad-3d-model-mcp` (formerly `@khromov/simple-3d-model
 - **Multi-view grids** — labelled front / right / top (orthographic) + perspective views in one image.
 - **Turntable animations** — 360° animated previews for the user.
 - **Colours** — `color()` shows up in previews, the viewer and 3MF exports. Previews also show transparency, as in `color("red", 0.3)`.
+- **Will it hold?** — simulate a load on the printed part: where it bends, whether it breaks, and how much it sags after months or years. Knows PLA, PETG, ABS, ASA, PC and nylon, walls, infill and print direction.
+- **Will it stand?** — put the model on a simulated wooden table to see if it stands, tips, slides or falls. Play with it by hand, together with a phone, a mug, a book or a 1 kg weight.
 - **BOSL2 and `text()`** — `include <BOSL2/std.scad>` and `text("…")` work out of the box.
 - **Live browser viewer** — rotate/zoom/pan, model history, dimensions, STL/3MF download, open in your slicer. Runs locally, works offline.
 - **Real files** — export STL, 3MF, OBJ, OFF (and SVG/DXF for 2D designs) to a folder you choose; save and render `.scad` files with relative `include`/`use`.
@@ -84,6 +86,9 @@ Requires Node.js 22, 24 or 26 (LTS).
 | `render_multiview` | Labelled grid of views (default: front, right, top in orthographic + perspective) |
 | `render_turntable` | 360° turntable animation (animated PNG) |
 | `export` | Export to STL, 3MF (with colours), OBJ, OFF, SVG, DXF or CSG on disk. Never overwrites unless asked. |
+| `physics_test` | Puts the model on a simulated table: does it stand, how far can it be tilted, how hard can it be pushed, how does it land when dropped |
+| `stress_test` | Simulates a load on the 3D-printed part: safety factor, bending, sag over days to years, and a picture of the bent part |
+| `stress_setup` | Reads the force test the user set up in the viewer, the last result, and the supported plastics |
 | `validate` | Fast check for syntax errors, failed `assert()`s and unknown variables |
 | `open_viewer` | Open the interactive 3D viewer in the browser |
 | `save_scad_file` | Save OpenSCAD source to a `.scad` file |
@@ -123,6 +128,30 @@ On the first render an interactive viewer opens in your browser (set `OPENSCAD_A
 - **Themes** — a light "drawing on paper" theme and a dark blueprint theme; follows your OS setting until you pick one
 
 The viewer listens on `127.0.0.1` only and rejects requests from other web pages (Host and Origin checks).
+
+## Physics Lab
+
+The viewer has three modes, switched at the top: **Model**, **Table** and **Stress**. The AI can run the same tests itself with `physics_test` and `stress_test`. Both modes share the print settings (plastic, walls, top/bottom layers, infill, print direction).
+
+### Table
+
+A rigid-body simulation ([Rapier](https://rapier.rs)) of your model on a wooden table. Weight, balance and inertia are those of the printed part, walls and infill included.
+
+- **Lift, throw, slide** the model, drop it from 20 cm, or knock it off the edge
+- **Copies and other versions** from the history, plus a phone, mug, book and 1 kg weight
+- **Push** with a measured force and see at how many newtons it slides or tips
+
+Holes and inner corners are slightly filled in for contacts (about 1 mm, more in awkward spots), so it does not tell you whether two parts fit together. Friction (0.3 for plastic on wood) and bounciness are typical values, and it does not tell you whether a part survives a fall.
+
+### Stress
+
+A finite element simulation of the printed part. Click faces to hold or load them, run the test, and see the bent part, its weakest spot and a chart of how it sags while the load stays on.
+
+- The part is split into small cells: solid walls and top/bottom layers, softer infill, and weaker bonds between layers
+- Material data comes from data sheets and papers on printed specimens; `src/lab/materials.ts` lists the source of every number and marks the estimates
+- Long-term sag is extrapolated from creep tests that lasted hours to weeks
+
+**Treat the results as estimates.** Real prints vary with temperature, cooling, moisture and age. The simulation assumes small movements, does not cover flexible plastics such as TPU, and is least certain at sharp inner corners and right at supports. Test the real part before trusting it with anything valuable, and never rely on it where someone could get hurt.
 
 ## Exports
 
@@ -178,7 +207,7 @@ npm run dev:viewer   # viewer UI with hot reload, against sample models
 npm run build:mcpb   # Claude Desktop extension bundle
 ```
 
-`npm run assets` populates `assets/` (git-ignored): OpenSCAD's WebAssembly build and BOSL2, both downloaded at pinned versions and verified against SHA-256 checksums, and DejaVu fonts from the `dejavu-fonts-ttf` package.
+`npm run assets` populates `assets/` (git-ignored): OpenSCAD's WebAssembly build and BOSL2, both downloaded at pinned versions and verified against SHA-256 checksums, DejaVu fonts from the `dejavu-fonts-ttf` package, and the Rapier physics engine from `@dimforge/rapier3d-compat`.
 
 The browser viewer is a Vite + Svelte 5 app in `viewer/` (an npm workspace). `npm run build` bundles it, three.js included, into `dist/viewer-ui`, which the server serves locally.
 
@@ -203,7 +232,7 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 
 ## License
 
-GPL-2.0 (required by the bundled OpenSCAD). Bundled third-party assets keep their own licenses, included alongside them: OpenSCAD's WebAssembly build (GPL, see [openscad/openscad](https://github.com/openscad/openscad)), BOSL2 (BSD-2-Clause), DejaVu fonts (Bitstream Vera / public domain). The viewer page bundles three.js and Svelte (MIT), Lucide icons (ISC) and the Jost and IBM Plex Mono fonts (OFL-1.1); their license texts ship in `dist/viewer-ui/THIRD-PARTY-LICENSES.md`.
+GPL-2.0 (required by the bundled OpenSCAD). Bundled third-party assets keep their own licenses, included alongside them: OpenSCAD's WebAssembly build (GPL, see [openscad/openscad](https://github.com/openscad/openscad)), BOSL2 (BSD-2-Clause), DejaVu fonts (Bitstream Vera / public domain), Rapier (Apache-2.0). The viewer page bundles three.js and Svelte (MIT), Rapier (Apache-2.0), Lucide icons (ISC) and the Jost and IBM Plex Mono fonts (OFL-1.1); their license texts ship in `dist/viewer-ui/THIRD-PARTY-LICENSES.md`.
 
 ## Credits
 

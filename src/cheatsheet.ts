@@ -83,6 +83,7 @@ export const SERVER_INSTRUCTIONS = `
 Create 3D models by writing OpenSCAD code (units: millimetres, Z up).
 Workflow: call render to preview → read the returned Size/Bounds lines and ECHO output to verify dimensions → adjust the code and render again → use render_multiview for orthographic front/right/top checks → export (stl or 3mf) when the user is happy. render_turntable makes an animation for the user.
 OpenSCAD errors are returned verbatim with line numbers; fix the code and retry.
+When a part has to stand, carry or hold something, check it before calling it done: physics_test for standing, tipping, pushing and dropping on a table; stress_test for strength, bending and long-term sag as a 3D print. Ask what it will carry and how it is mounted if you don't know. If the user set up a test in the viewer, read it with stress_setup first.
 BOSL2 is bundled (include <BOSL2/std.scad>) and text() works. Call cheatsheet for syntax help.
 To work on files on disk use read_scad_file / save_scad_file, and pass \`file\` instead of \`code\` so relative include/use paths resolve.
 `.trim();
