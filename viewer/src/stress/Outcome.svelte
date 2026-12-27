@@ -2,7 +2,7 @@
   import CircleCheck from "@lucide/svelte/icons/circle-check";
   import OctagonX from "@lucide/svelte/icons/octagon-x";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-  import { describeResult } from "../../../src/lab/report.js";
+  import { SMALL_PRINT, verdict as judge } from "../../../src/lab/report.js";
   import Section from "../components/Section.svelte";
   import { movementText } from "./places.js";
   import SagChart from "./SagChart.svelte";
@@ -22,14 +22,8 @@
   const summary = $derived(result?.summary);
   const factor = $derived(summary?.safetyFactor.value ?? 0);
 
-  /** The report the AI gets, so both say the same: its first paragraph is the verdict, its last the small print. */
-  const report = $derived(result ? describeResult(result.setup, result.summary, 1).split("\n\n") : []);
-  const verdict = $derived.by(() => {
-    const [word, ...rest] = (report[0] ?? "").split(": ");
-    // The spot is marked in the model, so its coordinates would only be noise here.
-    const text = rest.join(": ").replace(/ at \[[^\]]*\]/, " at the marked spot");
-    return { word, text: text.charAt(0).toUpperCase() + text.slice(1) };
-  });
+  /** The same words as in the AI's report. The spot is marked in the model, so its coordinates would only be noise here. */
+  const verdict = $derived(summary && judge(summary, "at the marked spot"));
 
   const canRun = $derived(test.setup !== null && test.setup.supports.length > 0 && (test.setup.loads.length > 0 || test.setup.ownWeight));
 </script>
@@ -37,10 +31,10 @@
 <Section title="Force test">
   <p class="title">{title}</p>
 
-  {#if summary}
-    <div class={["verdict", factor < 1 ? "bad" : factor < 2 ? "warn" : "good"]}>
+  {#if summary && verdict}
+    <div class={["verdict", verdict.level]}>
       <p class="word">
-        {#if factor < 1}<OctagonX size={22} strokeWidth={2.25} />{:else if factor < 2}<TriangleAlert size={22} strokeWidth={2.25} />{:else}<CircleCheck size={22} strokeWidth={2.25} />{/if}
+        {#if verdict.level === "bad"}<OctagonX size={22} strokeWidth={2.25} />{:else if verdict.level === "warn"}<TriangleAlert size={22} strokeWidth={2.25} />{:else}<CircleCheck size={22} strokeWidth={2.25} />{/if}
         {verdict.word}
       </p>
       <p>{verdict.text}</p>
@@ -51,7 +45,7 @@
       <div><dt>Highest stress</dt><dd>{summary.maxStress.value.toPrecision(3)} MPa</dd></div>
       <div><dt>Printed weight</dt><dd>{summary.weight.toFixed(1)} g</dd></div>
     </dl>
-    {#if factor < 1}
+    {#if verdict.level === "bad"}
       <!-- As in the report: a part that breaks right away has no future to forecast. -->
       <p class="how">Sag over time is not shown, because the part does not hold the load in the first place.</p>
     {:else}
@@ -63,7 +57,7 @@
         {#each summary.warnings as warning (warning)}<li>{warning}</li>{/each}
       </ul>
     {/if}
-    <p class="small">{report.at(-1)}</p>
+    <p class="small">{SMALL_PRINT}</p>
   {:else if status.state === "running" || status.state === "done"}
     <div class="running" role="status">
       <span>Testing… {status.state === "running" ? Math.round(status.progress * 100) : 100}%</span>

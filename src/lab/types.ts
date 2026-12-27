@@ -167,8 +167,12 @@ export interface StressSummary {
   maxStress: Spot;
   /** Largest movement right after loading, mm. */
   maxDeflection: Spot;
-  /** Smallest strength / stress over the part, counting the weaker bond between layers. */
+  /** Smallest strength / stress over the part, counting the weaker bond between layers. At most 1000, so that it survives JSON. */
   safetyFactor: Spot;
+  /** Where that spot is. At supports and sharp inner corners the calculated stress keeps rising with a finer grid. */
+  peakAt: "support" | "inner corner" | "open surface";
+  /** The same factor for the rest of the part, leaving out what is close to supports and sharp inner corners. */
+  safetyElsewhere: Spot;
   /** What gives first at that spot. */
   weakestIn: "plastic" | "layer bond";
   /** 0 h, 1 day, 1 week, 30 days, 1 year, 5 years. */

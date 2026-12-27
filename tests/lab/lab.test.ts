@@ -3,7 +3,7 @@ import { UserError } from "../../src/errors.js";
 import { bendScale, BREAKS_COLOR, loadColor, loadScale } from "../../src/lab/colors.js";
 import { Lab, type LabMessage } from "../../src/lab/lab.js";
 import { fieldMesh, renderStressPng } from "../../src/lab/picture.js";
-import { describeResult } from "../../src/lab/report.js";
+import { describeResult, describeSetup } from "../../src/lab/report.js";
 import { defaultSetup, parseWith, selectorSchema, setupSchema } from "../../src/lab/setup.js";
 import { decodePng } from "../../src/rendering/png.js";
 import { parseView } from "../../src/rendering/camera.js";
@@ -127,11 +127,25 @@ describe("result picture and text", () => {
     expect(decodePng(png)).toMatchObject({ width: 640, height: 480 });
   });
 
+  it("does not condemn a part for one spot in a sharp corner", () => {
+    const { summary } = fakeResult({ safetyFactor: { value: 0.8, at: [5, 0, 4] }, peakAt: "inner corner", safetyElsewhere: { value: 3.2, at: [0, 0, 0] } });
+    const text = describeResult(defaultSetup(), summary, 1);
+    expect(text).toMatch(/^Weak spot: A sharp inner corner, at \[5, 0, 4\], holds roughly 0\.8× this load, so it may crack there\./);
+    expect(text).toContain("The rest of the part holds 3.2×. Round that corner with a fillet.");
+    // When the rest fails as well, there is nothing to soften.
+    expect(describeResult(defaultSetup(), { ...summary, safetyElsewhere: { value: 0.9, at: [0, 0, 0] } }, 1)).toMatch(/^Breaks/);
+  });
+
+  it("says how much surface each place covers", () => {
+    const setup = { ...defaultSetup(), loads: [{ at: { side: "top" as const }, force: [0, 0, -10] as [number, number, number] }] };
+    expect(describeSetup(setup, box([0, 0, 0], [40, 20, 10]))).toContain("on top side = 800 mm² facing +Z");
+  });
+
   it.each([
-    [0.5, /^Breaks: the load is 2\.0× what the part can take; the layers would come apart/],
+    [0.5, /^Breaks: The load is 2\.0× what the part can take; the layers would come apart/],
     [1.5, /^Risky/],
     [3, /^Probably fine/],
-    [250, /^Strong enough: holds about 100× or more/],
+    [250, /^Strong enough: Holds about 100× or more/],
   ])("says what a safety factor of %s means", (value, expected) => {
     const { summary } = fakeResult({ safetyFactor: { value, at: [0, 0, 0] } });
     const text = describeResult(defaultSetup(), summary, 50);

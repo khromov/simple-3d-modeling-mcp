@@ -8,6 +8,8 @@ export function fakeResult(overrides: Partial<StressResult["summary"]> = {}): St
       maxStress: { value: 12.5, at: [1, 2, 3] },
       maxDeflection: { value: 0.42, at: [10, 0, 0] },
       safetyFactor: { value: 2.5, at: [1, 2, 3] },
+      peakAt: "open surface",
+      safetyElsewhere: { value: 2.5, at: [1, 2, 3] },
       weakestIn: "layer bond",
       sag: [0, 24, 168, 720, 8760, 43800].map((hours) => ({ hours, deflection: 0.42 * (1 + hours / 8760) })),
       weight: 12.3,

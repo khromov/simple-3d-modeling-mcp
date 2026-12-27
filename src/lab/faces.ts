@@ -111,7 +111,17 @@ function selectBox(s: Surface, min: Vec3, max: Vec3): FaceRegion {
     const b = computeStats(s.mesh);
     throw new UserError(`No surface inside the box ${fmt(min)} to ${fmt(max)}. The model spans ${fmt(b.min)} to ${fmt(b.max)}.`);
   }
-  return region(picked);
+  const found = region(picked);
+  // A flat box left behind by a change of the model (the top moved from z = 5 to z = 8) only shaves a line off the side walls.
+  const extent = [0, 1, 2].map((k) => {
+    const values = found.positions.filter((_, i) => i % 3 === k);
+    return values.reduce((a, b) => Math.max(a, b)) - values.reduce((a, b) => Math.min(a, b));
+  });
+  if (found.area < 10 * slack * Math.hypot(...extent)) {
+    const b = computeStats(s.mesh);
+    throw new UserError(`The box ${fmt(min)} to ${fmt(max)} only touches an edge of the model, not a face. Did the model change? It now spans ${fmt(b.min)} to ${fmt(b.max)}.`);
+  }
+  return found;
 }
 
 function selectPoint(s: Surface, point: Vec3, radius?: number): FaceRegion {

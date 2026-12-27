@@ -97,6 +97,12 @@ describe("resolveFaces", () => {
     close([r.center[0], r.center[1], 5], [95, 20, 5]);
   });
 
+  it("refuses a box that lost its face when the model grew", () => {
+    const thicker = box([0, 0, 0], [100, 40, 8]);
+    expect(() => resolveFaces(thicker, { box: { min: [90, 0, 5], max: [100, 40, 5] } })).toThrow(/only touches an edge of the model/);
+    expect(resolveFaces(thicker, { box: { min: [90, 0, 5], max: [100, 40, 8] } }).area).toBeGreaterThan(400);
+  });
+
   it("explains selections that miss the model", () => {
     expect(() => resolveFaces(plate, { point: [500, 0, 0] })).toThrow(/away from the model/);
     expect(() => resolveFaces(plate, { box: { min: [200, 0, 0], max: [210, 10, 10] } })).toThrow(/No surface inside the box/);

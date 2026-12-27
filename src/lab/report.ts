@@ -1,6 +1,8 @@
 /** Text of the force test tools: what a setup says, and what came out. */
 
+import type { Mesh } from "../geometry/mesh.js";
 import { fmtMm } from "../geometry/stats.js";
+import { resolveFaces } from "./faces.js";
 import { resolveMaterial } from "./materials.js";
 import type { FaceSelector, Material, PrintSettings, StressSetup, StressSummary, Vec3 } from "./types.js";
 
@@ -24,11 +26,20 @@ export function describePrint(print: PrintSettings): string {
   return `${material.name}${print.custom ? " with custom values" : ""}, ${print.walls} walls, ${print.topBottomLayers} top/bottom layers, ${print.infill}% infill, printed with ${print.up.toUpperCase()} up`;
 }
 
-export function describeSetup(setup: StressSetup): string {
+/** What a selector caught, so that a place that slipped after a change of the model is noticed. */
+function caught(at: FaceSelector, mesh: Mesh | undefined): string {
+  if (!mesh) return "";
+  const { area, normal } = resolveFaces(mesh, at);
+  const side = (["+X", "+Y", "+Z"] as const).map((name, k) => (Math.abs(normal[k]) > 0.95 ? (normal[k] > 0 ? name : name.replace("+", "-")) : undefined)).find(Boolean);
+  return ` = ${area >= 100 ? Math.round(area) : area.toPrecision(2)} mm²${side ? ` facing ${side}` : ""}`;
+}
+
+/** With a mesh, also says how much surface each place covers. */
+export function describeSetup(setup: StressSetup, mesh?: Mesh): string {
   return [
     `Print: ${describePrint(setup.print)}`,
-    `Held: ${setup.supports.map((s) => `${describeSelector(s.at)} (${s.kind})`).join("; ") || "nothing yet"}`,
-    `Loads: ${setup.loads.map((l) => `${describeForce(l.force)} on ${describeSelector(l.at)}`).join("; ") || "none"}${setup.ownWeight ? ", plus the part's own weight" : ""}`,
+    `Held: ${setup.supports.map((s) => `${describeSelector(s.at)}${caught(s.at, mesh)} (${s.kind})`).join("; ") || "nothing yet"}`,
+    `Loads: ${setup.loads.map((l) => `${describeForce(l.force)} on ${describeSelector(l.at)}${caught(l.at, mesh)}`).join("; ") || "none"}${setup.ownWeight ? ", plus the part's own weight" : ""}`,
     `Room temperature: ${setup.temperature} °C · Quality: ${setup.quality}`,
   ].join("\n");
 }
@@ -44,39 +55,67 @@ function duration(hours: number): string {
 }
 
 /** Small movements need more digits than fmtMm keeps. */
-function movement(mm: number): string {
+export function movement(mm: number): string {
   return mm >= 10 ? mm.toFixed(1) : mm >= 0.01 ? mm.toFixed(2) : mm.toPrecision(1);
 }
 
-function verdict(summary: StressSummary): string {
-  const s = summary.safetyFactor.value;
-  const where = `${summary.weakestIn === "layer bond" ? "the layers would come apart" : "the plastic would give"} first at ${list(summary.safetyFactor.at)}`;
-  if (s < 1) return `Breaks: the load is ${(1 / s).toFixed(1)}× what the part can take; ${where}.`;
-  if (s < 2) return `Risky: holds only ${s.toFixed(1)}× this load, and printed parts vary more than that; ${where}.`;
-  if (s < 4) return `Probably fine: holds about ${s.toFixed(1)}× this load. Aim for 4× for something that carries weight for years or could hurt someone; ${where}.`;
-  return `Strong enough: holds about ${s >= 100 ? "100× or more" : `${s.toFixed(s < 10 ? 1 : 0)}×`} this load; ${where}.`;
+const times = (s: number) => (s >= 100 ? "100× or more" : `${s.toFixed(s < 10 ? 1 : 0)}×`);
+
+export const SMALL_PRINT =
+  "This is an estimate from typical material data, not a certificate. Real prints vary with temperature, cooling, moisture and age. Test the real part before trusting it with anything valuable.";
+
+export interface Verdict {
+  /** One or two words, for a headline. */
+  word: string;
+  /** bad = does not hold the load, so what happens over the years is moot. */
+  level: "bad" | "warn" | "good";
+  text: string;
 }
 
-export function describeResult(setup: StressSetup, summary: StressSummary, exaggeration: number): string {
+/** What a result means in plain words. `where` replaces the coordinates, e.g. when the spot is marked in a picture. */
+export function verdict(summary: StressSummary, where = `at ${list(summary.safetyFactor.at)}`): Verdict {
+  const s = summary.safetyFactor.value;
+  const rest = summary.safetyElsewhere.value;
+  // One spot whose number depends on the grid should not condemn a part that is otherwise fine.
+  if (summary.peakAt !== "open surface" && s < 4 && rest >= 1.5 * s && rest >= 1) {
+    const [spot, fix] =
+      summary.peakAt === "support"
+        ? ["Where the part is held", "Spread the hold over a larger area, or thicken the part there."]
+        : ["A sharp inner corner", "Round that corner with a fillet."];
+    return {
+      word: "Weak spot",
+      level: "warn",
+      text: `${spot}, ${where}, holds roughly ${s.toFixed(1)}× this load${s < 1 ? ", so it may crack there" : ""}. The exact number at such a spot is uncertain. The rest of the part holds ${times(rest)}. ${fix}`,
+    };
+  }
+  const first = `${summary.weakestIn === "layer bond" ? "the layers would come apart" : "the plastic would give"} first ${where}.`;
+  if (s < 1) return { word: "Breaks", level: "bad", text: `The load is ${(1 / s).toFixed(1)}× what the part can take; ${first}` };
+  if (s < 2) return { word: "Risky", level: "warn", text: `Holds only ${s.toFixed(1)}× this load, and printed parts vary more than that; ${first}` };
+  if (s < 4) return { word: "Probably fine", level: "good", text: `Holds about ${s.toFixed(1)}× this load. Aim for 4× for something that carries weight for years or could hurt someone; ${first}` };
+  return { word: "Strong enough", level: "good", text: `Holds about ${times(s)} this load; ${first}` };
+}
+
+export function describeResult(setup: StressSetup, summary: StressSummary, exaggeration: number, mesh?: Mesh): string {
   const { maxStress, maxDeflection, sag, grid } = summary;
   const material = resolveMaterial(setup.print);
+  const { word, level, text } = verdict(summary);
   const parts = [
-    verdict(summary),
+    `${word}: ${text}`,
     [
       `Highest stress: ${maxStress.value.toPrecision(3)} MPa at ${list(maxStress.at)} (${material.name}: ${material.strength} MPa along the layers, ${material.strengthAcross} MPa across them)`,
       `Bends: ${movement(maxDeflection.value)} mm at ${list(maxDeflection.at)}`,
       // A part that breaks right away has no future to forecast.
-      summary.safetyFactor.value < 1
+      level === "bad"
         ? "Sag over time: not given, because the part does not hold the load in the first place."
         : `Sag if the load stays on: ${sag.filter((p) => p.hours > 0).map((p) => `${movement(p.deflection)} mm ${duration(p.hours)}`).join(", ")}`,
       `Printed weight: ${summary.weight.toFixed(1)} g`,
     ].join("\n"),
-    describeSetup(setup),
+    describeSetup(setup, mesh),
   ];
   if (summary.warnings.length > 0) parts.push(`Keep in mind:\n${summary.warnings.map((w) => `- ${w}`).join("\n")}`);
   parts.push(
     `The picture shows the bending ${exaggeration === 1 ? "at its real size" : `exaggerated ${exaggeration}×`}. Computed on ${grid.cells.toLocaleString("en-US")} cells of about ${Math.max(...grid.cellSize).toFixed(2)} mm in ${(summary.timeMs / 1000).toFixed(1)} s.`,
-    "This is an estimate from typical material data, not a certificate. Real prints vary with temperature, cooling, moisture and age. Test the real part before trusting it with anything valuable.",
+    SMALL_PRINT,
   );
   return parts.join("\n\n");
 }
