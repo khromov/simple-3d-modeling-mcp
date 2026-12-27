@@ -103,10 +103,11 @@ export type Side = "bottom" | "top" | "left" | "right" | "front" | "back";
 /**
  * Picks part of the surface, in model coordinates.
  *  side  – the faces lying on that side of the bounding box (left = -X, front = -Y, as in the camera presets)
- *  point – the flat or smoothly curved face nearest to the point (what a click in the viewer sends)
+ *  point – the flat or smoothly curved face nearest to the point (what a click in the viewer sends);
+ *          with a radius, only the round patch of that face around the point
  *  box   – all surface inside a box
  */
-export type FaceSelector = { side: Side } | { point: Vec3 } | { box: { min: Vec3; max: Vec3 } };
+export type FaceSelector = { side: Side } | { point: Vec3; radius?: number } | { box: { min: Vec3; max: Vec3 } };
 
 export interface Support {
   at: FaceSelector;
@@ -131,10 +132,14 @@ export interface StressSetup {
   quality: "fast" | "normal" | "fine";
 }
 
-/** A selector resolved against a mesh. */
+/**
+ * A selector resolved against a mesh. It carries its own triangles, cut to the
+ * selection: a flat OpenSCAD face is often just two big triangles, so triangle
+ * numbers could not describe "the last 10 mm of this shelf".
+ */
 export interface FaceRegion {
-  /** Triangle numbers in the model's mesh. */
-  triangles: number[];
+  /** 9 numbers per triangle, wound like the model's surface. */
+  positions: number[];
   /** mm² */
   area: number;
   center: Vec3;
