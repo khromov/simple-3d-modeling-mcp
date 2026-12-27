@@ -34,7 +34,7 @@ export class PhysicsService {
     this.timeoutMs = opts.timeoutMs ?? 120_000;
   }
 
-  run(mesh: Mesh, key: string, print: PrintSettings, run: TableTest): Promise<PhysicsOutcome> {
+  run(mesh: Mesh, key: string, print: PrintSettings, run: TableTest, held: NonNullable<PhysicsJob["held"]> = []): Promise<PhysicsOutcome> {
     if (this.disposed) return Promise.reject(new Error("Physics service disposed"));
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
@@ -45,7 +45,7 @@ export class PhysicsService {
       this.waiting.set(id, { resolve, reject, timer });
       const worker = (this.worker ??= this.spawn());
       worker.ref();
-      worker.postMessage({ id, key, mesh: { positions: mesh.positions, indices: mesh.indices }, print, run } satisfies PhysicsJob);
+      worker.postMessage({ id, key, mesh: { positions: mesh.positions, indices: mesh.indices }, print, held, run } satisfies PhysicsJob);
     });
   }
 

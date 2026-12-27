@@ -18,9 +18,11 @@ import { paramAssignments } from "./engine/params.js";
 import { expandHome, prepareSource, resolveScadPath } from "./engine/source.js";
 import type { Engine, EngineLog, Params, PreparedSource } from "./engine/types.js";
 import { UserError } from "./errors.js";
-import { formatStats } from "./geometry/stats.js";
+import { DEFAULT_FACE_COLOR, isDefaultColor, mergeMeshes, type Mesh } from "./geometry/mesh.js";
+import { computeStats, fmtMm, formatStats } from "./geometry/stats.js";
 import { write3mf, writeBinaryStl, writeObj, writeOff } from "./geometry/writers.js";
 import { MATERIALS } from "./lab/materials.js";
+import { collides, mainColor, OBJECT_COLORS, objectMass, overlapVolume, placeMesh, type PlacedObject } from "./lab/objects.js";
 import { renderStressPng } from "./lab/picture.js";
 import { describePrint, describeResult, describeSetup, materialTable } from "./lab/report.js";
 import { changePrint, loadSchema, printSchema, supportSchema } from "./lab/setup.js";
@@ -32,7 +34,7 @@ import type { TableTest } from "./physics/physics-worker.js";
 import { tableScene } from "./physics/tests.js";
 import { parseView, resolvePreset, VIEW_HELP, VIEW_NAMES, type PresetView } from "./rendering/camera.js";
 import { renderMultiView, renderTurntable, TurntableTooLargeError } from "./rendering/previews.js";
-import { renderMeshPng } from "./rendering/software-renderer.js";
+import { renderMeshPng, THEME } from "./rendering/software-renderer.js";
 import { ViewerServer } from "./viewer/index.js";
 import type { ModelVersion } from "./viewer/viewer-state.js";
 
@@ -182,6 +184,17 @@ function failure(header: string, log: EngineLog): ToolResult {
   return errorResult(`${header}\n\n${body}${hints.length ? `\n\nHint: ${hints.join("\nHint: ")}` : ""}`);
 }
 
+/** The mesh with glassy faces, for pictures of what is inside. */
+function seeThrough(mesh: Mesh): Mesh {
+  const triangles = mesh.indices.length / 3;
+  const colors = mesh.colors ? mesh.colors.slice() : new Uint8Array(triangles * 4).map((_, i) => DEFAULT_FACE_COLOR[i % 4] ?? 255);
+  for (let t = 0; t < triangles * 4; t += 4) {
+    if (isDefaultColor(colors[t], colors[t + 1], colors[t + 2])) colors.set(THEME.model, t);
+    colors[t + 3] = 80;
+  }
+  return { positions: mesh.positions, indices: mesh.indices, colors };
+}
+
 function defaultTitle(src: PreparedSource): string {
   if (src.path) return basename(src.path, extname(src.path));
   const first = src.code.trimStart().match(/^\/\/\s*(.+)/);
@@ -275,9 +288,32 @@ export function createServer(opts: CreateServerOptions): AppServer {
     }
   }
 
-  async function publish(model: Model, src: PreparedSource, title?: string, params?: Params): Promise<string | undefined> {
-    record(model, src, title, params);
-    return startViewer();
+  /** Adds the model to the viewer. The notes are lines for the result: how the objects shown with it fit, and the viewer's address. */
+  async function publish(model: Model, src: PreparedSource, title?: string, params?: Params): Promise<string[]> {
+    const version = record(model, src, title, params);
+    const url = await startViewer();
+    const objects = await describeObjects(version);
+    return [
+      objects ? `Shown with it (not part of the model; change with show_with_model):\n${objects}` : "",
+      url ? `Interactive viewer: ${url}` : "",
+    ];
+  }
+
+  /** One line per object, with a fresh fit check when this version has not had one. */
+  async function describeObjects(version: ModelVersion): Promise<string> {
+    const lines = await Promise.all(
+      version.objects.map(async (o) => {
+        if (o.overlap === undefined) o.overlap = await overlapVolume(engine, version.mesh, o.mesh);
+        const fit =
+          o.overlap === null ? "could not check whether it fits (is its shape closed?)"
+          : collides(o.overlap, o.mesh) ? `DOES NOT FIT: cuts ${o.overlap >= 1000 ? `${(o.overlap / 1000).toFixed(2)} cm³` : `${o.overlap.toFixed(1)} mm³`} into the model`
+          : "fits: does not cut into the model";
+        const { min, max } = computeStats(o.mesh);
+        const range = ["X", "Y", "Z"].map((axis, k) => `${axis} ${fmtMm(min[k])} … ${fmtMm(max[k])}`).join(" · ");
+        return `- ${o.name}: ${range} · ${(o.mass.mass * 1000).toFixed(0)} g · ${o.held ? "moves with the model" : "loose"} · ${fit}`;
+      }),
+    );
+    return lines.join("\n");
   }
 
   // -- Resources ------------------------------------------------------------
@@ -317,7 +353,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const { src, outcome } = await loadModel(args, args.params);
       if (!outcome.ok) return failure("Render failed.", outcome.log);
       const { model } = outcome;
-      const viewerUrl = await publish(model, src, args.title, args.params);
+      const notes = await publish(model, src, args.title, args.params);
       const png = renderMeshPng(model.mesh, {
         camera,
         projection: args.projection ?? "perspective",
@@ -327,7 +363,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       return {
         content: [
           image(png),
-          text(summary(model, outcome.cached, [viewerUrl ? `Interactive viewer: ${viewerUrl}` : ""])),
+          text(summary(model, outcome.cached, notes)),
         ],
       };
     }),
@@ -357,7 +393,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const { src, outcome } = await loadModel(args, args.params);
       if (!outcome.ok) return failure("Multi-view render failed.", outcome.log);
       const { model } = outcome;
-      const viewerUrl = await publish(model, src, args.title, args.params);
+      const notes = await publish(model, src, args.title, args.params);
       const result = renderMultiView(model.mesh, {
         views,
         cellWidth: args.width ?? 512,
@@ -367,7 +403,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       return {
         content: [
           image(result.png),
-          text(summary(model, outcome.cached, [`Layout: ${result.layout}`, viewerUrl ? `Interactive viewer: ${viewerUrl}` : ""])),
+          text(summary(model, outcome.cached, [`Layout: ${result.layout}`, ...notes])),
         ],
       };
     }),
@@ -401,7 +437,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const { src, outcome } = await loadModel(args, args.params);
       if (!outcome.ok) return failure("Turntable render failed.", outcome.log);
       const { model } = outcome;
-      const viewerUrl = await publish(model, src, args.title, args.params);
+      const notes = await publish(model, src, args.title, args.params);
       const frames = args.frames ?? 24, width = args.width ?? 512, height = args.height ?? 512;
       let apng: Uint8Array;
       try {
@@ -418,7 +454,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
         );
       }
       return {
-        content: [image(apng), text(summary(model, outcome.cached, [viewerUrl ? `Interactive viewer: ${viewerUrl}` : ""]))],
+        content: [image(apng), text(summary(model, outcome.cached, notes))],
       };
     }),
   );
@@ -513,6 +549,71 @@ export function createServer(opts: CreateServerOptions): AppServer {
     }),
   );
 
+  // -- show_with_model --------------------------------------------------------
+
+  server.tool(
+    {
+      name: "show_with_model",
+      title: "Show other objects with the model",
+      description:
+        "Show one or more other OpenSCAD objects together with the current model, for example a phone inside the phone case you made, a plant in a pot or a lid on a box. Checks whether each one fits, meaning whether it cuts into the model. They appear in the viewer and on its table, stay while you improve the model, and are never part of the model, its export or its force test. Each call replaces the earlier objects; an empty list removes them.",
+      schema: z.object({
+        objects: z
+          .array(
+            z.object({
+              name: z.string().min(1).max(40).describe('What it is, e.g. "Phone"'),
+              ...sourceShape,
+              params: paramsSchema,
+              position: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Where its origin goes, in the model's coordinates, mm (default [0, 0, 0])"),
+              rotation: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Turned first, in degrees like OpenSCAD's rotate([x, y, z])"),
+              color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('For parts without color(), e.g. "#303338"'),
+              weight_g: z.number().min(0.1).max(100_000).optional().describe("Real weight in grams, e.g. 185 for a phone. Default: as if printed like the model."),
+              moves_with_model: z
+                .boolean()
+                .optional()
+                .describe("true (default): held by the model, like a phone in its case. false: a separate thing on the table that can slide and fall."),
+            }),
+          )
+          .max(8),
+        see_through_model: z.boolean().optional().describe("Draw the model see-through in the returned picture, to look at what is inside"),
+        view: z.string().optional().describe(`Camera: ${VIEW_HELP}. Default: iso.`),
+        width: z.number().int().min(64).max(2048).optional().describe("Image width in pixels (default 1024)"),
+        height: z.number().int().min(64).max(2048).optional().describe("Image height in pixels (default 768)"),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    handle(async (args) => {
+      const camera = parseView(args.view);
+      const version = viewer.focused;
+      if (!version) throw new UserError("There is no model yet. Render the model first, then add objects to it.");
+      if (version.is2D) throw new UserError("The current model is a 2D design. Objects can only be shown with a 3D model.");
+      const objects: PlacedObject[] = [];
+      for (const [i, o] of args.objects.entries()) {
+        const { src, outcome } = await loadModel(o, o.params);
+        if (!outcome.ok) return failure(`"${o.name}" could not be built. Nothing was changed.`, outcome.log);
+        if (outcome.model.is2D) throw new UserError(`"${o.name}" is a 2D design. linear_extrude() it. Nothing was changed.`);
+        const position = (o.position ?? [0, 0, 0]) as Vec3, rotation = (o.rotation ?? [0, 0, 0]) as Vec3;
+        const color = o.color ?? OBJECT_COLORS[i % OBJECT_COLORS.length];
+        const mesh = placeMesh(outcome.model.mesh, position, rotation, color);
+        objects.push({
+          name: o.name.trim() || defaultTitle(src),
+          key: `${outcome.model.key}@${JSON.stringify([position, rotation])}`,
+          color: mainColor(mesh), mesh,
+          mass: objectMass(mesh, viewer.lab.setup(version.version).print, o.weight_g),
+          held: o.moves_with_model ?? true,
+        });
+      }
+      viewer.setObjects(version, objects);
+      const report = await describeObjects(version);
+      const viewerUrl = await startViewer();
+      const model = args.see_through_model ? seeThrough(version.mesh) : version.mesh;
+      const png = renderMeshPng(mergeMeshes([model, ...objects.map((o) => o.mesh)]), { camera, projection: "perspective", width: args.width ?? 1024, height: args.height ?? 768 });
+      const lines = [objects.length > 0 ? `Shown with ${version.title} (v${version.version}):\n${report}` : `Only ${version.title} (v${version.version}) is shown now.`];
+      if (viewerUrl) lines.push(`Interactive viewer: ${viewerUrl}`);
+      return { content: [image(png), text(lines.join("\n\n"))] };
+    }),
+  );
+
   // -- physics_test -----------------------------------------------------------
 
   server.tool(
@@ -559,25 +660,31 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const print = changePrint(setup.print, args.print);
       if (args.print) viewer.lab.setSetup(version.version, { ...setup, print });
 
+      const held = version.objects.filter((o) => o.held), loose = version.objects.filter((o) => !o.held);
       const rotation = args.rotation as Vec3 | undefined;
       const run: TableTest =
         args.test === "stand" ? { test: "stand", rotation }
         : args.test === "tip" ? { test: "tip", rotation, directions: args.directions }
         : args.test === "push" ? { test: "push", rotation, directions: args.directions, height: args.height_mm }
         : { test: "drop", rotation, height: args.height_mm ?? 100 };
-      const { report, pose, mass, friction, volumeRatio } = await physics.run(model.mesh, model.key, print, run);
+      const { report, pose, mass, friction, volumeRatio } = await physics.run(
+        model.mesh, model.key, print, run,
+        held.map(({ key, mesh, mass }) => ({ key, mesh, mass })),
+      );
 
       const lines = [
         report,
         `Weight: ${(mass.mass * 1000).toFixed(1)} g · Centre of mass: [${mass.center.map((v) => Math.round(v * 10) / 10).join(", ")}] in model coordinates · Friction on wood: about ${friction}\nPrint: ${describePrint(print)}`,
       ];
+      if (held.length > 0) lines.push(`Tested together with: ${held.map((o) => `${o.name} (${(o.mass.mass * 1000).toFixed(0)} g)`).join(", ")}`);
+      if (loose.length > 0) lines.push(`Not part of this test, because it does not move with the model: ${loose.map((o) => o.name).join(", ")}`);
       if (volumeRatio < 0.97) {
         lines.push("Note: walls this thin are partly missing from the simplified shape used for contacts, so treat the result as rough.");
       } else if (volumeRatio > 1.3) {
         lines.push("Note: some inner corners and narrow gaps are filled in the simplified shape used for contacts. That matters for things that go inside the part, less for how it stands.");
       }
       if (viewerUrl) lines.push(`Try it by hand (Table mode): ${viewerUrl}`);
-      const png = renderMeshPng(tableScene(model.mesh, pose), { projection: "perspective", width: args.width ?? 800, height: args.height ?? 600 });
+      const png = renderMeshPng(tableScene(held.length > 0 ? mergeMeshes([model.mesh, ...held.map((o) => o.mesh)]) : model.mesh, pose), { projection: "perspective", width: args.width ?? 800, height: args.height ?? 600 });
       return { content: [image(png), text(lines.join("\n\n"))] };
     }),
   );
@@ -639,6 +746,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       });
       const lines = [describeResult(setup, result.summary, exaggeration, outcome.model.mesh)];
       if (setup.loads.length === 0) lines.push("Only the part's own weight was tested. Pass `loads` to test it in use.");
+      if (version.objects.length > 0) lines.push(`${version.objects.map((o) => o.name).join(", ")}: not part of the force test. Add the weight as a load if the part carries it.`);
       if (viewerUrl) lines.push(`Interactive result (Stress mode): ${viewerUrl}`);
       return { content: [image(png), text(lines.join("\n\n"))] };
     }),

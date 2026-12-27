@@ -7,6 +7,8 @@
 import type { Mesh } from "../../src/geometry/mesh.js";
 import type { ModelSource } from "../../src/viewer/viewer-state.js";
 import { computeStats } from "../../src/geometry/stats.js";
+import { objectMass, placeMesh } from "../../src/lab/objects.js";
+import { DEFAULT_PRINT } from "../../src/lab/materials.js";
 import { ViewerServer } from "../../src/viewer/viewer-server.js";
 import { box, merge } from "../../tests/helpers/meshes.js";
 
@@ -63,6 +65,13 @@ module bracket(bar = [25, 10, 5], post_h = 30) {
 bracket();
 `;
 
+const PHONE_CASE = `// Phone case; the phone in it was added with show_with_model
+difference() {
+  cube([76, 154, 11]);
+  translate([2, 2, 2]) cube([72, 150, 20]);
+}
+`;
+
 export async function startSampleServer(): Promise<{ url: string; stop(): Promise<void> }> {
   const viewer = new ViewerServer();
   const url = await viewer.start();
@@ -79,6 +88,14 @@ export async function startSampleServer(): Promise<{ url: string; stop(): Promis
   add(merge(box([0, 0, 0], [25, 10, 5], [255, 0, 0]), box([25, 0, 0], [30, 10, 30], [0, 0, 255]), box([0, 10, 0], [5, 25, 5])), "Bracket", {
     code: BRACKET,
   });
+
+  const phoneCase = add(
+    merge(box([0, 0, 0], [76, 154, 2]), box([0, 0, 2], [2, 154, 11]), box([74, 0, 2], [76, 154, 11]), box([2, 0, 2], [74, 2, 11]), box([2, 152, 2], [74, 154, 11])),
+    "Phone case",
+    { code: PHONE_CASE },
+  );
+  const phone = placeMesh(merge(box([0, 0, 0], [71, 149, 7.7]), box([2.5, 2.5, 7.7], [68.5, 146.5, 8], [11, 13, 17])), [2.5, 2.5, 2], [0, 0, 0], "#3a4049");
+  viewer.setObjects(phoneCase, [{ name: "Phone", key: "phone", color: "#3a4049", mesh: phone, mass: objectMass(phone, DEFAULT_PRINT, 187), held: true }]);
 
   return { url: url.replace("localhost", "127.0.0.1"), stop: () => viewer.stop() };
 }

@@ -72,6 +72,10 @@
       "description": "Export STL, 3MF (with colours), OBJ, OFF, SVG or DXF to disk"
     },
     {
+      "name": "show_with_model",
+      "description": "Show other objects with the model, such as a phone in its case, and check whether they fit"
+    },
+    {
       "name": "physics_test",
       "description": "Put the model on a simulated table: does it stand, tip, slide, and how does it land"
     },

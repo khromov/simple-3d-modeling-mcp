@@ -1,5 +1,6 @@
 import type { Mesh } from "../geometry/mesh.js";
 import type { MeshStats } from "../geometry/stats.js";
+import type { PlacedObject } from "../lab/objects.js";
 
 /** The OpenSCAD source a version was rendered from, shown read-only in the viewer. */
 export interface ModelSource {
@@ -21,6 +22,10 @@ export interface ModelVersion {
   /** Identifies the source+params that produced the mesh (dedupes repeat pushes). */
   key?: string;
   source?: ModelSource;
+  /** Shown together with the model. */
+  objects: PlacedObject[];
+  /** Changes whenever `objects` does. */
+  objectsRevision: number;
 }
 
 export interface ModelHistoryEntry {
@@ -42,6 +47,9 @@ export class ViewerState {
   private _versions: ModelVersion[] = [];
   private _nextVersion = 1;
   private readonly _maxVersions: number;
+  /** New versions keep the objects of the last one: the phone stays while its case is being improved. */
+  private _objects: PlacedObject[] = [];
+  private _objectsRevision = 0;
 
   constructor(maxVersions = 30) {
     this._maxVersions = maxVersions;
@@ -71,10 +79,20 @@ export class ViewerState {
       is2D: input.is2D ?? false,
       key: input.key,
       source: input.source,
+      // The fit has to be checked again for each version.
+      objects: input.is2D ? [] : this._objects.map((o) => ({ ...o, overlap: undefined })),
+      objectsRevision: this._objectsRevision,
     };
     this._versions.push(entry);
     while (this._versions.length > this._maxVersions) this._versions.shift();
     return { entry, added: true };
+  }
+
+  /** Replaces the objects shown with a version, and with the ones to come. */
+  setObjects(entry: ModelVersion, objects: PlacedObject[]): void {
+    this._objects = objects;
+    entry.objects = objects;
+    entry.objectsRevision = ++this._objectsRevision;
   }
 
   getVersion(version: number): ModelVersion | undefined {

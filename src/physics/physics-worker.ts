@@ -26,6 +26,8 @@ export interface PhysicsJob {
   key: string;
   mesh: Pick<Mesh, "positions" | "indices">;
   print: PrintSettings;
+  /** Things the model holds: they move with it and add their weight. */
+  held?: { key: string; mesh: Pick<Mesh, "positions" | "indices">; mass: MassProperties }[];
   run: TableTest;
 }
 
@@ -34,6 +36,7 @@ export interface PhysicsOutcome {
   report: string;
   /** Where the model ended up, or gave way. */
   pose: Pose;
+  /** Of the printed model alone. */
   mass: MassProperties;
   friction: number;
   /** Volume of the collision shape compared with the model. */
@@ -57,24 +60,30 @@ const { loadRapier } = await import("./rapier.js");
 const { describeDrop, describePush, describeStand, describeTip, weakestDirection } = await import("./report.js");
 const { testDrop, testPush, testStand, testTip } = await import("./tests.js");
 const { buildCollisionShape } = await import("./world.js");
+const { combineMass, combineShapes } = await import("./combine.js");
 
 /** Plenty for a centre of mass. */
 const MASS_CELLS = 40_000;
-const MAX_SHAPES = 8;
+const MAX_SHAPES = 16;
 const shapes = new Map<string, CollisionShape>();
 const port = parentPort!;
 
-port.on("message", async ({ id, key, mesh, print, run }: PhysicsJob) => {
+function shapeOf(R: Awaited<ReturnType<typeof loadRapier>>, key: string, mesh: PhysicsJob["mesh"]): CollisionShape {
+  let shape = shapes.get(key);
+  if (!shape) {
+    shapes.set(key, (shape = buildCollisionShape(R, mesh)));
+    if (shapes.size > MAX_SHAPES) shapes.delete(shapes.keys().next().value!);
+  }
+  return shape;
+}
+
+port.on("message", async ({ id, key, mesh, print, held = [], run }: PhysicsJob) => {
   try {
     const R = await loadRapier();
     const material = resolveMaterial(print);
     const mass = massProperties(voxelize(mesh, print, { maxCells: MASS_CELLS }), material, print);
-    let shape = shapes.get(key);
-    if (!shape) {
-      shapes.set(key, (shape = buildCollisionShape(R, mesh)));
-      if (shapes.size > MAX_SHAPES) shapes.delete(shapes.keys().next().value!);
-    }
-    const part = { shape, mass, friction: material.frictionOnWood };
+    const shape = combineShapes([shapeOf(R, key, mesh), ...held.map((o) => shapeOf(R, o.key, o.mesh))]);
+    const part = { shape, mass: combineMass([mass, ...held.map((o) => o.mass)]), friction: material.frictionOnWood };
     const { rotation } = run;
     let report: string;
     let pose: Pose;

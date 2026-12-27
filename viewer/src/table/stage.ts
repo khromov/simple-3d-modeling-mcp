@@ -93,7 +93,8 @@ export class TableStage {
   readonly #furniture = new Group();
   readonly #objects = new ObjectMeshes();
   readonly #things = new Map<number, Object3D>();
-  readonly #looks = new Map<number, ModelLook>();
+  /** By VersionData.key. */
+  readonly #looks = new Map<string, ModelLook>();
   readonly #plastic = new MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.52, side: DoubleSide });
   /** Marks are drawn over everything, flat, in the theme's accent colour. */
   readonly #markMaterial = new MeshBasicMaterial({ depthTest: false, depthWrite: false, transparent: true, toneMapped: false });
@@ -211,8 +212,8 @@ export class TableStage {
 
   // -- Things -----------------------------------------------------------------
 
-  addModel(id: number, version: number, data: ViewerMesh): void {
-    let look = this.#looks.get(version);
+  addModel(id: number, key: string, data: ViewerMesh): void {
+    let look = this.#looks.get(key);
     if (!look) {
       const geometry = new BufferGeometry();
       geometry.setAttribute("position", new BufferAttribute(data.positions, 3));
@@ -221,12 +222,12 @@ export class TableStage {
       geometry.computeBoundingSphere();
       look = { geometry, defaultMask: data.defaultMask, users: 0 };
       this.#paint(look);
-      this.#looks.set(version, look);
+      this.#looks.set(key, look);
     }
     look.users++;
     const mesh = new Mesh(look.geometry, this.#plastic);
     mesh.castShadow = mesh.receiveShadow = true;
-    mesh.userData.version = version;
+    mesh.userData.look = key;
     this.#addThing(id, mesh);
   }
 
@@ -239,11 +240,11 @@ export class TableStage {
     if (!thing) return;
     this.#things.delete(id);
     this.#scene.remove(thing);
-    const version = thing.userData.version as number | undefined;
-    const look = version === undefined ? undefined : this.#looks.get(version);
-    if (version !== undefined && look && --look.users === 0) {
+    const key = thing.userData.look as string | undefined;
+    const look = key === undefined ? undefined : this.#looks.get(key);
+    if (key !== undefined && look && --look.users === 0) {
       look.geometry.dispose();
-      this.#looks.delete(version);
+      this.#looks.delete(key);
     }
     this.invalidate();
   }

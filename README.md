@@ -24,6 +24,7 @@ Published on npm as `sketchpad-3d-model-mcp` (formerly `@khromov/simple-3d-model
 - **Colours** — `color()` shows up in previews, the viewer and 3MF exports. Previews also show transparency, as in `color("red", 0.3)`.
 - **Will it hold?** — simulate a load on the printed part: where it bends, whether it breaks, and how much it sags after months or years. Knows PLA, PETG, ABS, ASA, PC and nylon, walls, infill and print direction.
 - **Will it stand?** — put the model on a simulated wooden table to see if it stands, tips, slides or falls. Play with it by hand, together with a phone, a mug, a book or a 1 kg weight.
+- **Does it fit?** — the AI can put other objects with your model, like a phone inside the case it designs, and measures whether they collide.
 - **BOSL2 and `text()`** — `include <BOSL2/std.scad>` and `text("…")` work out of the box.
 - **Live browser viewer** — rotate/zoom/pan, model history, dimensions, STL/3MF download, open in your slicer. Runs locally, works offline.
 - **Real files** — export STL, 3MF, OBJ, OFF (and SVG/DXF for 2D designs) to a folder you choose; save and render `.scad` files with relative `include`/`use`.
@@ -86,6 +87,7 @@ Requires Node.js 22, 24 or 26 (LTS).
 | `render_multiview` | Labelled grid of views (default: front, right, top in orthographic + perspective) |
 | `render_turntable` | 360° turntable animation (animated PNG) |
 | `export` | Export to STL, 3MF (with colours), OBJ, OFF, SVG, DXF or CSG on disk. Never overwrites unless asked. |
+| `show_with_model` | Shows other OpenSCAD objects together with the model, such as a phone in its case, and checks whether they fit |
 | `physics_test` | Puts the model on a simulated table: does it stand, how far can it be tilted, how hard can it be pushed, how does it land when dropped |
 | `stress_test` | Simulates a load on the 3D-printed part: safety factor, bending, sag over days to years, and a picture of the bent part |
 | `stress_setup` | Reads the force test the user set up in the viewer, the last result, and the supported plastics |
@@ -141,7 +143,9 @@ A rigid-body simulation ([Rapier](https://rapier.rs)) of your model on a wooden 
 - **Copies and other versions** from the history, plus a phone, mug, book and 1 kg weight
 - **Push** with a measured force and see at how many newtons it slides or tips
 
-Holes and inner corners are slightly filled in for contacts (about 1 mm, more in awkward spots), so it does not tell you whether two parts fit together. Friction (0.3 for plastic on wood) and bounciness are typical values, and it does not tell you whether a part survives a fall.
+Objects the AI added with `show_with_model` are here too: a phone in its case moves with the case and adds its weight, while loose objects can be picked up. **Reset objects** stands everything up again where it started.
+
+Holes and inner corners are slightly filled in for contacts (about 1 mm, more in awkward spots), so playing on the table does not tell you whether two parts fit together. `show_with_model` does: it compares the exact shapes. Friction (0.3 for plastic on wood) and bounciness are typical values, and it does not tell you whether a part survives a fall.
 
 ### Stress
 

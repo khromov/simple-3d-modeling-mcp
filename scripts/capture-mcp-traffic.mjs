@@ -215,6 +215,11 @@ async function mainSession(s, rec) {
 
   // physics lab: loads Rapier from assets/ and runs the solver in its worker, both of which depend on the package layout
   const shelf = "cube([60, 20, 5]);";
+  await call("no model yet or 2D", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8, h=100);" }], width: 256, height: 256 }, "any");
+  await call("shelf for objects", "render", { code: shelf, width: 256, height: 256 });
+  await call("fits", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8, h=100);", position: [20, 10, 5], weight_g: 9 }], width: 256, height: 256 });
+  await call("collides", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8, h=100);", position: [20, 10, 2] }], width: 256, height: 256 });
+  await call("broken object", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8" }] }, "isError");
   await call("stand", "physics_test", { code: shelf, test: "stand", width: 256, height: 256 });
   await call("drop", "physics_test", { code: shelf, test: "drop", height_mm: 50, width: 256, height: 256 });
   await call("2D design", "physics_test", { code: "square(10);", test: "stand" }, "isError");

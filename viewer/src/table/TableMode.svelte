@@ -10,6 +10,7 @@
   import { getMaterials, getSetup, putSetup } from "../lib/api.js";
   import type { ViewerConnection } from "../lib/connection.svelte.js";
   import type { ViewerMesh } from "../lib/mesh.js";
+  import type { ShownObject } from "../lib/objects.js";
   import type { ModelUpdate } from "../lib/protocol.js";
   import AddThings from "./AddThings.svelte";
   import { EMPTY, MAX_THINGS, TablePlay, type Print, type Snapshot, type Tool } from "./play.js";
@@ -19,7 +20,7 @@
   import ThingList from "./ThingList.svelte";
 
   interface Props {
-    model: { info: ModelUpdate; mesh: ViewerMesh };
+    model: { info: ModelUpdate; mesh: ViewerMesh; objects: ShownObject[] };
     dark: boolean;
     modelColor: string;
     connection: ViewerConnection;
@@ -52,7 +53,7 @@
   });
 
   let latest = 0;
-  async function follow({ info, mesh }: Props["model"]) {
+  async function follow({ info, mesh, objects }: Props["model"]) {
     const request = ++latest;
     try {
       const [known, stored] = await Promise.all([materials.length ? materials : getMaterials().then((r) => r.materials), getSetup(info.version)]);
@@ -60,7 +61,7 @@
       materials = known;
       setup = stored;
       failure = null;
-      await play.follow(info.version, info.title, mesh, printOf(stored.print));
+      await play.follow({ version: info.version, title: info.title, mesh, objects, revision: info.objectsRevision }, printOf(stored.print));
     } catch (e) {
       if (request === latest) failure = e instanceof Error ? e.message : String(e);
     }
@@ -102,7 +103,7 @@
 
   const chosen = $derived(table.things.find((t) => t.id === table.selected));
   const fallen = $derived(table.things.filter((t) => t.fallen).length);
-  const printed = $derived(table.things.find((t) => t.version === model.info.version)?.mass);
+  const printed = $derived(table.things.find((t) => t.version === model.info.version)?.printed);
   const problem = $derived(failure ?? table.problem);
 </script>
 

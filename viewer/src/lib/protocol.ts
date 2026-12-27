@@ -5,7 +5,7 @@
  * /open-in-slicer/:version?slicer=…
  */
 
-import type { StressSetup, StressStatus } from "../../../src/lab/types.js";
+import type { MassProperties, StressSetup, StressStatus } from "../../../src/lab/types.js";
 
 export interface HistoryEntry {
   version: number;
@@ -25,6 +25,10 @@ export interface ModelUpdate extends HistoryEntry {
   type: "model-update";
   is2D: boolean;
   stats: ModelStats;
+  /** Other objects to show with the model; their meshes are at GET /mesh/:version/:index. */
+  objects: { name: string; color: string; held: boolean; mass: MassProperties }[];
+  /** Changes whenever `objects` does. */
+  objectsRevision: number;
 }
 
 export interface ModelHistory {

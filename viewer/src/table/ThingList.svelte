@@ -43,7 +43,7 @@
       {#each things as t (t.id)}
         <li {@attach t.id === selected && reveal}>
           <button class={["thing", { on: t.id === selected }]} aria-pressed={t.id === selected} onclick={() => onselect(t.id)}>
-            <span class="name">{t.name}</span>
+            <span class="name">{t.name}{t.holds.length > 0 ? ` with ${t.holds.join(", ")}` : ""}</span>
             {#if t.version !== undefined}<span class="ver">v{t.version}</span>{/if}
             {#if t.fallen}<span class="tag">Fell off</span>{/if}
             <span class="mass">{formatGrams(t.mass)}</span>

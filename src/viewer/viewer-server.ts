@@ -19,6 +19,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { StressService } from "../fea/stress-service.js";
 import { isDefaultColor } from "../geometry/mesh.js";
 import { Lab } from "../lab/lab.js";
+import type { PlacedObject } from "../lab/objects.js";
 import { VIEWER_UI_DIR } from "../paths.js";
 import { write3mf, writeBinaryStl } from "../geometry/writers.js";
 import { handleLab } from "./lab-routes.js";
@@ -60,7 +61,7 @@ function modelFile(model: ModelVersion, fmt: "3mf" | "stl"): Uint8Array {
 }
 
 /** Binary mesh for the viewer: "S3DM", version, triangle count, flags, positions (f32×9n), colours (u8×4n, A=0 → default). */
-export function encodeViewerMesh(model: ModelVersion): Buffer {
+export function encodeViewerMesh(model: Pick<ModelVersion, "mesh">): Buffer {
   const { positions: p, indices: idx, colors } = model.mesh;
   const n = idx.length / 3;
   const hasColors = !!colors;
@@ -251,9 +252,11 @@ export class ViewerServer {
       return;
     }
 
-    let m = /^\/mesh\/(\d+)$/.exec(path);
+    // The model, or with a second number one of the objects shown with it.
+    let m = /^\/mesh\/(\d+)(?:\/(\d+))?$/.exec(path);
     if (req.method === "GET" && m) {
-      const model = this.state.getVersion(Number(m[1]));
+      const version = this.state.getVersion(Number(m[1]));
+      const model = m[2] === undefined ? version : version?.objects[Number(m[2])];
       if (!model) return this.notFound(res);
       res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "no-cache" });
       res.end(encodeViewerMesh(model));
@@ -367,7 +370,15 @@ export class ViewerServer {
       timestamp: model.timestamp,
       is2D: model.is2D,
       stats: model.stats,
+      objects: model.objects.map(({ name, color, held, mass }) => ({ name, color, held, mass })),
+      objectsRevision: model.objectsRevision,
     });
+  }
+
+  /** Replaces the objects shown with a version and tells connected viewers. */
+  setObjects(entry: ModelVersion, objects: PlacedObject[]): void {
+    this.state.setObjects(entry, objects);
+    this.broadcast(this.updateMessage(entry));
   }
 
   private onConnection(ws: WebSocket): void {

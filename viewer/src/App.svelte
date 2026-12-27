@@ -6,12 +6,14 @@
   import History from "./components/History.svelte";
   import Section from "./components/Section.svelte";
   import Sidebar from "./components/Sidebar.svelte";
+  import Together from "./components/Together.svelte";
   import TopBar from "./components/TopBar.svelte";
   import type { Mode } from "./components/ModeSwitch.svelte";
   import Viewport from "./components/Viewport.svelte";
   import { ViewerConnection } from "./lib/connection.svelte.js";
   import { modelTitle } from "./lib/format.js";
   import { decodeViewerMesh, type ViewerMesh } from "./lib/mesh.js";
+  import type { ShownObject } from "./lib/objects.js";
   import type { ModelUpdate } from "./lib/protocol.js";
 
   const THEME_KEY = "viewer-theme";
@@ -28,7 +30,13 @@
     return matchMedia("(prefers-color-scheme: dark)").matches;
   }
 
-  let model = $state.raw<{ info: ModelUpdate; mesh: ViewerMesh } | null>(null);
+  let model = $state.raw<{ info: ModelUpdate; mesh: ViewerMesh; objects: ShownObject[] } | null>(null);
+  let hiddenObjects = $state.raw<ReadonlySet<string>>(new Set());
+  function toggleObject(name: string) {
+    const next = new Set(hiddenObjects);
+    if (!next.delete(name)) next.add(name);
+    hiddenObjects = next;
+  }
   let dark = $state(initialDark());
   let modelColor = $state("#ff8c00");
 
@@ -46,10 +54,13 @@
   async function showUpdate(info: ModelUpdate) {
     const request = ++latestUpdate;
     try {
-      const res = await fetch(`/mesh/${info.version}`);
-      if (!res.ok) return;
-      const mesh = decodeViewerMesh(await res.arrayBuffer());
-      if (request === latestUpdate) model = { info, mesh };
+      const load = async (path: string) => {
+        const res = await fetch(path);
+        if (!res.ok) throw new Error(`${path}: ${res.status}`);
+        return decodeViewerMesh(await res.arrayBuffer());
+      };
+      const [mesh, ...meshes] = await Promise.all([`/mesh/${info.version}`, ...info.objects.map((_, i) => `/mesh/${info.version}/${i}`)].map(load));
+      if (request === latestUpdate) model = { info, mesh, objects: info.objects.map((o, i) => ({ ...o, mesh: meshes[i] })) };
     } catch (err) {
       console.error(`Could not load model v${info.version}`, err);
     }
@@ -104,7 +115,7 @@
         <p class="loading">The force test could not be loaded. Reload the page.</p>
       {/await}
     {:else}
-      <Viewport mesh={model?.mesh ?? null} {dark} {modelColor} />
+      <Viewport mesh={model?.mesh ?? null} objects={model?.objects.filter((o) => !hiddenObjects.has(o.name)) ?? []} {dark} {modelColor} />
 
       <Sidebar>
         <Section title="Model">
@@ -121,6 +132,9 @@
             <p class="title none">No model yet</p>
           {/if}
         </Section>
+        {#if model && model.objects.length > 0}
+          <Together objects={model.objects} hidden={hiddenObjects} ontoggle={toggleObject} />
+        {/if}
         <Dimensions model={model?.info ?? null} />
         <History entries={connection.history} active={model?.info.version} onselect={(version) => connection.requestModel(version)} />
         <Code version={model?.info.version} title={model?.info.title} />

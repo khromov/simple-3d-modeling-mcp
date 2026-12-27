@@ -6,6 +6,7 @@
 
 import RAPIER from "@dimforge/rapier3d-compat";
 import type { MassProperties, PrintSettings, Vec3 } from "../../../src/lab/types.js";
+import { combineMass, combineShapes } from "../../../src/physics/combine.js";
 import type { CollisionShape } from "../../../src/physics/shape.js";
 import {
   EVERYDAY_OBJECTS,
@@ -24,6 +25,7 @@ import {
 } from "../../../src/physics/world.js";
 import { getMass } from "../lib/api.js";
 import { decodeViewerMesh, type ViewerMesh } from "../lib/mesh.js";
+import { mergeViewerMeshes, type ShownObject } from "../lib/objects.js";
 import { dragTarget, type DragStart, type DragStyle } from "./drag.js";
 import { pushDirection } from "./pushing.js";
 import { ShapeBuilder } from "./shapes.js";
@@ -33,13 +35,20 @@ import { TableStage } from "./stage.js";
 export type Tool = "grab" | "slide" | "push";
 export type From = "left" | "right" | "front" | "back";
 
+/** "object": something the AI shows with the model, lying on the table by itself. */
+type ThingKind = ObjectKind | "model" | "object";
+
 export interface ThingInfo {
   id: number;
-  kind: ObjectKind | "model";
+  kind: ThingKind;
   name: string;
   version?: number;
-  /** kg */
+  /** kg, with what it holds. */
   mass: number;
+  /** kg of the printed model alone. */
+  printed?: number;
+  /** What the model holds, such as the phone in its case. */
+  holds: string[];
   fallen: boolean;
 }
 
@@ -84,9 +93,12 @@ const FROM: Record<From, Vec3> = { left: [1, 0, 0], right: [-1, 0, 0], front: [0
 
 interface Thing {
   id: number;
-  kind: ObjectKind | "model";
+  kind: ThingKind;
   name: string;
   version?: number;
+  /** Models and objects: what they look and weigh like. */
+  data?: VersionData;
+  own?: MassProperties;
   body: BodyId;
   /** Where it started on the table; "Reset objects" puts it back there. */
   home: [number, number];
@@ -97,8 +109,22 @@ interface Thing {
 }
 
 interface VersionData {
+  /** Tells looks apart: the same version can come to hold something else. */
+  key: string;
+  /** With what it holds. */
   mesh: ViewerMesh;
   shape: CollisionShape;
+  held: { name: string; mass: MassProperties }[];
+}
+
+/** What to show: a version with the objects around it. */
+export interface Shown {
+  version: number;
+  title: string;
+  mesh: ViewerMesh;
+  objects: ShownObject[];
+  /** Changes whenever `objects` does. */
+  revision: number;
 }
 
 type Hold =
@@ -126,7 +152,9 @@ export class TablePlay {
   #print: Print | null = null;
   #printTurn = 0;
   #followTurn = 0;
-  #current: { version: number; title: string } | null = null;
+  #current: { version: number; title: string; revision: number } | null = null;
+  /** Objects shown with the model that are not held by it. */
+  #loose: { name: string; data: VersionData; mass: MassProperties }[] = [];
   #hold: Hold | null = null;
   #push: PushInfo | null = null;
   /** The arrow of a finished push stays a moment. */
@@ -168,8 +196,8 @@ export class TablePlay {
   // -- What is on the table ---------------------------------------------------
 
   /** Shows this version: its predecessor's copies are swapped for it where they are, everything else stays. */
-  async follow(version: number, title: string, mesh: ViewerMesh, print: Print): Promise<void> {
-    if (this.#current?.version === version) {
+  async follow({ version, title, mesh, objects, revision }: Shown, print: Print): Promise<void> {
+    if (this.#current?.version === version && this.#current.revision === revision) {
       this.#current.title = title;
       for (const t of this.#things) if (t.version === version) t.name = title;
       this.#changed();
@@ -181,11 +209,19 @@ export class TablePlay {
     const turn = ++this.#followTurn;
     await this.#busy(async () => {
       this.#print = print;
-      const [world, data] = await Promise.all([this.#ready, this.#version(version, mesh), this.#mass(version)]);
+      const changed = this.#current?.revision !== revision;
+      if (changed) this.#versions.delete(version); // it holds something else now
+      const held = objects.filter((o) => o.held);
+      const [world, data, loose] = await Promise.all([
+        this.#ready,
+        this.#version(version, { mesh, held, key: `${version}/${revision}` }),
+        changed ? Promise.all(objects.filter((o) => !o.held).map((o, i) => this.#looseObject(o, `object ${revision}/${i}`))) : this.#loose,
+        this.#mass(version),
+      ]);
       const mass = await this.#massNow(version);
       if (this.#closed || turn !== this.#followTurn) return;
       const old = this.#things.filter((t) => t.version !== undefined && t.version === this.#current?.version);
-      this.#current = { version, title };
+      this.#current = { version, title, revision };
       this.#ratios.set(version, { name: `v${version}`, ratio: data.shape.volumeRatio });
       if (old.length === 0) {
         const thing = this.#place({ kind: "model", version, name: title }, data, mass);
@@ -201,9 +237,13 @@ export class TablePlay {
         t.name = title;
         t.fallen = false;
         this.stage.remove(t.id);
-        this.stage.addModel(t.id, version, data.mesh);
+        this.stage.addModel(t.id, data.key, data.mesh);
         if (fell) this.#putBack(t);
         else this.#putDown(t, rotation, [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2], Math.max(0, min[2]) + 0.5);
+      }
+      if (changed) {
+        this.#loose = loose;
+        this.#putLoose();
       }
       this.#wake();
       this.#lookAt(this.#things.find((t) => t.version === version));
@@ -268,6 +308,7 @@ export class TablePlay {
     const t = this.#find(id);
     if (!t) return;
     if (t.kind === "model") void this.addCopy(t.version, t.name);
+    else if (t.kind === "object") this.#select(this.#place({ kind: "object", name: t.name }, t.data, t.own));
     else void this.addObject(t.kind);
   }
 
@@ -289,6 +330,7 @@ export class TablePlay {
     for (const t of [...this.#things]) this.remove(t.id);
     this.#clearPush();
     await this.addCopy();
+    this.#putLoose();
     this.#lookAt(this.#things[0]);
     this.stage.resetView();
   }
@@ -309,6 +351,7 @@ export class TablePlay {
     // Things that started on top of others go back on top: each one only minds those already in place.
     const placed: { area: Footprint; top: number }[] = [];
     for (const t of this.#things) {
+      if (this.#besideModel(t)) continue;
       const [width, depth] = this.#sizeOf(t, UPRIGHT);
       const area = footprintAt(t.home, [width, depth]);
       const base = Math.max(0, ...placed.filter((p) => overlaps(p.area, area)).map((p) => p.top));
@@ -316,6 +359,7 @@ export class TablePlay {
       t.fallen = false;
       placed.push({ area, top: world.bounds(t.body).max[2] });
     }
+    for (const t of this.#things) if (this.#besideModel(t)) this.#putBesideModel(t);
     this.#wake();
   }
 
@@ -589,10 +633,12 @@ export class TablePlay {
       return undefined;
     }
     const body =
-      what.kind === "model" ? world.addModel(data!.shape, mass!, { friction: this.#print.friction }) : world.addObject(what.kind);
-    const thing: Thing = { ...what, id: this.#nextId++, body, home: [0, 0], at: [0, 0], rotation: UPRIGHT, fallen: false };
+      what.kind === "model" || what.kind === "object"
+        ? world.addModel(data!.shape, combineMass([mass!, ...data!.held.map((h) => h.mass)]), { friction: this.#print.friction })
+        : world.addObject(what.kind);
+    const thing: Thing = { ...what, data, own: mass, id: this.#nextId++, body, home: [0, 0], at: [0, 0], rotation: UPRIGHT, fallen: false };
     this.#things.push(thing);
-    if (what.kind === "model") this.stage.addModel(thing.id, what.version!, data!.mesh);
+    if (what.kind === "model" || what.kind === "object") this.stage.addModel(thing.id, data!.key, data!.mesh);
     else this.stage.addObject(thing.id, what.kind);
     this.#putBack(thing);
     thing.home = thing.at;
@@ -604,7 +650,36 @@ export class TablePlay {
     if (this.#hold?.thing === t) this.#letGo();
     if (this.#push?.thing === t.id) this.#clearPush(); // measured on what it was before
     this.#world!.remove(t.body);
-    t.body = this.#world!.addModel(data.shape, mass, { friction: this.#print!.friction });
+    t.body = this.#world!.addModel(data.shape, combineMass([mass, ...data.held.map((h) => h.mass)]), { friction: this.#print!.friction });
+    t.data = data;
+    t.own = mass;
+  }
+
+  async #looseObject({ name, mesh, mass }: ShownObject, key: string): Promise<{ name: string; data: VersionData; mass: MassProperties }> {
+    return { name, mass, data: { key, mesh, shape: await this.#shapes.build(mesh.positions), held: [] } };
+  }
+
+  /** Puts the loose objects where the AI placed them around the model, instead of the ones there were. */
+  #putLoose(): void {
+    for (const t of this.#things.filter((t) => t.kind === "object")) this.remove(t.id);
+    for (const { name, data, mass } of this.#loose) {
+      const thing = this.#place({ kind: "object", name }, data, mass);
+      if (thing) this.#putBesideModel(thing);
+    }
+  }
+
+  /** The original of a loose object, as opposed to a copy the user made. */
+  #besideModel(t: Thing): boolean {
+    return t.kind === "object" && this.#things.find((o) => o.data === t.data) === t && this.#things.some((o) => o.version === this.#current?.version);
+  }
+
+  #putBesideModel(t: Thing): void {
+    const model = this.#things.find((o) => o.version === this.#current?.version), world = this.#world!;
+    if (!model) return;
+    // Its mesh is in the model's coordinates, so the model's pose puts it in the right place.
+    world.setPose(t.body, world.pose(model.body));
+    t.fallen = false;
+    this.stage.setPose(t.id, world.pose(t.body));
   }
 
   /** Upright, on a free place; on top of things when there is none. */
@@ -658,12 +733,14 @@ export class TablePlay {
     this.stage.frame(center, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2);
   }
 
-  #version(version: number, mesh?: ViewerMesh): Promise<VersionData> {
+  /** Versions from the history come alone; the one on show brings what it holds. */
+  #version(version: number, shown?: { mesh: ViewerMesh; held: ShownObject[]; key: string }): Promise<VersionData> {
     let data = this.#versions.get(version);
     if (!data) {
       data = (async () => {
-        const m = mesh ?? (await fetchMesh(version));
-        return { mesh: m, shape: await this.#shapes.build(m.positions) };
+        const mesh = shown?.mesh ?? (await fetchMesh(version)), held = shown?.held ?? [];
+        const shapes = await Promise.all([mesh, ...held.map((o) => o.mesh)].map((m) => this.#shapes.build(m.positions)));
+        return { key: shown?.key ?? `${version}`, mesh: mergeViewerMeshes([mesh, ...held.map((o) => o.mesh)]), shape: combineShapes(shapes), held };
       })();
       this.#versions.set(version, data);
       data.catch(() => this.#versions.delete(version)); // the next try starts fresh
@@ -741,7 +818,9 @@ export class TablePlay {
     const world = this.#world;
     const shapes = [...this.#ratios].filter(([v]) => this.#things.some((t) => t.version === v)).map(([, r]) => r);
     return {
-      things: this.#things.map(({ id, kind, name, version, body, fallen }) => ({ id, kind, name, version, fallen, mass: world?.mass(body) ?? 0 })),
+      things: this.#things.map(({ id, kind, name, version, body, fallen, own, data }) => ({
+        id, kind, name, version, fallen, mass: world?.mass(body) ?? 0, printed: own?.mass, holds: data?.held.map((h) => h.name) ?? [],
+      })),
       selected: this.#selected,
       tool: this.#tool,
       holding: this.#hold !== null,
