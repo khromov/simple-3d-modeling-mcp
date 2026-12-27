@@ -1,0 +1,88 @@
+import type { StressSetup } from "../../../src/lab/types.js";
+
+/**
+ * Keeps this page's force test setup and the server's in step. The server tells
+ * every page about every change, this page's own included. While an edit made
+ * here is on its way, such messages are older than what is on screen and must
+ * not undo it; a change that someone else made after ours must still win.
+ */
+export class SetupSync {
+  #current: StressSetup | null = null;
+  /** The last setup the server is known to have. */
+  #saved: StressSetup | null = null;
+  #dirty = false;
+  #saving: Promise<boolean> | null = null;
+  #sent = "";
+  /** While saving: whether the server's message about our own change came, and what someone else set after it. */
+  #echoed = false;
+  #foreign: StressSetup | null = null;
+
+  constructor(
+    private readonly save: (setup: StressSetup) => Promise<StressSetup>,
+    /** The setup to show, and why the last edit was refused, if it was. */
+    private readonly notify: (setup: StressSetup, error: string | null) => void,
+  ) {}
+
+  get current(): StressSetup | null {
+    return this.#current;
+  }
+
+  /** The setup as loaded from the server. Ignored when the user was faster. */
+  load(setup: StressSetup): void {
+    if (this.#dirty || this.#saving) return;
+    this.#adopt(setup);
+  }
+
+  /** A change made on this page: shown at once, then saved. */
+  edit(setup: StressSetup): void {
+    if (JSON.stringify(setup) === JSON.stringify(this.#current)) return;
+    this.#current = setup;
+    this.#dirty = true;
+    this.notify(setup, null);
+    this.#saving ??= this.#flush();
+  }
+
+  /** The server's message that the setup changed. */
+  receive(setup: StressSetup): void {
+    if (!this.#saving) return this.#adopt(setup);
+    if (JSON.stringify(setup) === this.#sent) {
+      this.#echoed = true;
+      this.#foreign = null;
+    } else {
+      this.#foreign = setup;
+    }
+  }
+
+  /** Resolves once the server has every edit; false when it refused the last one. */
+  async settled(): Promise<boolean> {
+    return (await this.#saving) ?? true;
+  }
+
+  async #flush(): Promise<boolean> {
+    try {
+      while (this.#dirty) {
+        this.#dirty = false;
+        this.#sent = JSON.stringify(this.#current);
+        this.#echoed = false;
+        this.#foreign = null;
+        this.#saved = await this.save(this.#current!);
+      }
+    } catch (e) {
+      this.#dirty = false;
+      this.#saving = null;
+      if (this.#saved) this.#current = this.#saved;
+      this.notify(this.#current!, (e as Error).message);
+      return false;
+    }
+    this.#saving = null;
+    if (this.#echoed && this.#foreign) this.#adopt(this.#foreign);
+    return true;
+  }
+
+  #adopt(setup: StressSetup): void {
+    this.#saved = setup;
+    if (JSON.stringify(setup) === JSON.stringify(this.#current)) return;
+    this.#current = setup;
+    this.notify(setup, null);
+  }
+}
