@@ -72,7 +72,8 @@ export function buildCollisionShape(R: Rapier, mesh: TriangleMesh): CollisionSha
     const hull = thinOut(positions, WHOLE);
     const hullVolume = measure.volume(hull);
     const filledIn = hullVolume - volume;
-    const single = (): CollisionShape => ({ hulls: sliceRoundFaces(R, hull), min, max, volumeRatio: volume > 0 ? hullVolume / volume : 1 });
+    const outside = outsideOf([hull]);
+    const single = (): CollisionShape => ({ hulls: sliceRoundFaces(R, hull, outside), min, max, volumeRatio: volume > 0 ? hullVolume / volume : 1 });
     if (!(volume > 0) || hullVolume <= 0) return single();
     if (filledIn <= hullVolume * HULL_NEGLIGIBLE_SHARE) return single();
     if (filledIn <= hullVolume * HULL_MAX_FILL.share && filledIn <= HULL_MAX_FILL.volume) return single();
@@ -81,7 +82,7 @@ export function buildCollisionShape(R: Rapier, mesh: TriangleMesh): CollisionSha
     // Walls thinner than about two voxels come out as flat sheets or go missing, so start from the mean wall thickness.
     const thickness = (2 * volume) / area;
     const wanted = (2 * Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2])) / thickness;
-    const sliced = (shape: CollisionShape): CollisionShape => ({ ...shape, hulls: shape.hulls.flatMap((h) => sliceRoundFaces(R, h)) });
+    const sliced = (shape: CollisionShape): CollisionShape => ({ ...shape, hulls: shape.hulls.flatMap((h) => sliceRoundFaces(R, h, outside)) });
     const first = RESOLUTIONS.findIndex((r) => r >= wanted);
     let best: CollisionShape | undefined;
     for (const resolution of RESOLUTIONS.slice(first < 0 ? RESOLUTIONS.length - 2 : Math.min(first, RESOLUTIONS.length - 2))) {
@@ -162,16 +163,40 @@ function directions(ring: number, spiral: number): Vec3[] {
 }
 
 /**
- * Flat faces with more corners than this are cut up. Rapier 0.21 loses contact points on
- * such faces: a cylinder of 24 or more segments sinks 2 mm into the table, rocks and creeps.
+ * Flat faces with more corners than this are cut up. Rapier 0.21 keeps at most four contact
+ * corners per face and drops the rest, so a hexagonal column would stand on four of its six
+ * corners and tip over at half the right angle.
  */
-const MAX_FACE_CORNERS = 16;
-/** Corners on the outer edge of each slice. */
-const SLICE_CORNERS = 11;
+const MAX_FACE_CORNERS = 4;
+/**
+ * Each slice has one edge of the face, so its own base is a triangle: Rapier can take a base of
+ * four corners for two triangles and use only one of them. On finely divided circles a slice
+ * spans this angle instead; a corner lost within it moves the edge by under 2%.
+ */
+const SLICE_ANGLE = Math.PI / 8 - 1e-6;
 
-/** Cuts a convex part into slices, like a cake, wherever a flat face has too many corners. The slices fill it exactly. */
-export function sliceRoundFaces(R: Rapier, points: Float32Array, depth = 0): Float32Array[] {
-  const face = depth < 3 ? roundFace(R, points) : undefined;
+/** Tells whether a face lies on the outside of everything, so that it can stand flat on the table. */
+export type Outside = (normal: Vec3, point: Vec3) => boolean;
+
+export function outsideOf(parts: Float32Array[]): Outside {
+  let size = 0;
+  for (const p of parts) for (let i = 0; i < p.length; i++) size = Math.max(size, Math.abs(p[i] - parts[0][i % 3]));
+  const slack = Math.max(0.01, 5e-4 * size);
+  return (normal, point) => {
+    const limit = dot(normal, point) + slack;
+    return parts.every((p) => {
+      for (let i = 0; i < p.length; i += 3) if (normal[0] * p[i] + normal[1] * p[i + 1] + normal[2] * p[i + 2] > limit) return false;
+      return true;
+    });
+  };
+}
+
+/**
+ * Cuts a convex part into slices, like a cake, wherever a flat face that can stand on the
+ * table has too many corners. The slices fill it exactly.
+ */
+export function sliceRoundFaces(R: Rapier, points: Float32Array, outside: Outside, done: Vec3[] = []): Float32Array[] {
+  const face = done.length < 3 ? roundFace(R, points, (normal, point) => outside(normal, point) && !done.some((d) => Math.abs(dot(d, normal)) > 0.999)) : undefined;
   if (!face) return [points];
   const { hull, normal, corners } = face;
   const center: Vec3 = [0, 0, 0];
@@ -180,13 +205,9 @@ export function sliceRoundFaces(R: Rapier, points: Float32Array, depth = 0): Flo
   const u = unit(cross(normal, Math.abs(normal[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0])), v = cross(normal, u);
   const angles = corners.map((c) => Math.atan2(dot(sub(c, center), v), dot(sub(c, center), u))).sort((a, b) => a - b);
   const cuts = [angles[0]];
-  for (let i = 1, n = 0; i < angles.length; i++) {
-    n++;
+  for (let i = 1; i < angles.length; i++) {
     const next = angles[i + 1] ?? angles[0] + 2 * Math.PI;
-    if (n >= SLICE_CORNERS || next - cuts[cuts.length - 1] > 2.6) {
-      cuts.push(angles[i]);
-      n = 0;
-    }
+    if (angles[i] - cuts[cuts.length - 1] >= SLICE_ANGLE || next - cuts[cuts.length - 1] > 2.6) cuts.push(angles[i]);
   }
   const tip = axisCrossings(hull, center, normal);
   const slices: Float32Array[] = [];
@@ -206,7 +227,7 @@ export function sliceRoundFaces(R: Rapier, points: Float32Array, depth = 0): Flo
       }
     }
     const distinct = [...new Map(kept.map((p) => [p.map((c) => Math.round(c * 200)).join(), p])).values()];
-    if (distinct.length >= 4) slices.push(...sliceRoundFaces(R, Float32Array.from(distinct.flat()), depth + 1));
+    if (distinct.length >= 4) slices.push(...sliceRoundFaces(R, Float32Array.from(distinct.flat()), outside, [...done, normal]));
   }
   return slices.length > 0 ? slices : [points];
 }
@@ -218,8 +239,8 @@ interface Hull {
   edges: Array<[Vec3, Vec3]>;
 }
 
-/** The hull's surface, and its flat face with the most corners if that is too many. */
-function roundFace(R: Rapier, points: Float32Array): { hull: Hull; normal: Vec3; corners: Vec3[] } | undefined {
+/** The hull's surface, and its flat face with the most corners if that is too many. Only faces that `matters` count. */
+function roundFace(R: Rapier, points: Float32Array, matters: Outside): { hull: Hull; normal: Vec3; corners: Vec3[] } | undefined {
   if (points.length / 3 <= MAX_FACE_CORNERS) return undefined;
   const world = new R.World({ x: 0, y: 0, z: 0 });
   try {
@@ -255,7 +276,7 @@ function roundFace(R: Rapier, points: Float32Array): { hull: Hull; normal: Vec3;
       if (corners.length <= (best?.corners.length ?? MAX_FACE_CORNERS)) continue;
       // Nothing stands on the tiny flat spot at a sphere's pole.
       if (Math.max(...corners.map((q) => Math.hypot(...sub(q, corners[0])))) < 0.05 * size) continue;
-      best = { normal, corners };
+      if (matters(normal, a)) best = { normal, corners };
     }
     return best && { hull: { vertices, triangles, edges }, ...best };
   } catch {

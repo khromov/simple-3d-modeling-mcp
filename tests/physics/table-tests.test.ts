@@ -5,7 +5,7 @@ import type { MassProperties } from "../../src/lab/types.js";
 import { loadRapier } from "../../src/physics/rapier.js";
 import { directionName, tableScene, testDrop, testPush, testStand, testTip, type PhysicsModel } from "../../src/physics/tests.js";
 import { buildCollisionShape, GRAVITY, type Rapier } from "../../src/physics/world.js";
-import { box, merge } from "../helpers/meshes.js";
+import { box, cylinder, merge } from "../helpers/meshes.js";
 import { cup, solidMass } from "./shapes.js";
 
 let R: Rapier;
@@ -73,14 +73,50 @@ describe("tip", () => {
     expect(low.tipsAt!).toBeCloseTo(degrees(Math.atan(20 / 25)), 0);
   });
 
-  it("says nothing when a flat plate holds up to 80°", () => {
+  it("says nothing when a flat plate holds up to 85°", () => {
     const [r] = testTip(R, model(block(100, 100, 2)), { directions: [180] });
     expect(r.first?.motion).toBe("slides");
     expect(r.tipsAt).toBeUndefined();
   });
 });
 
+describe("parts that are not boxes", () => {
+  /** Weight and inertia by formula: these tests are about contacts. */
+  const column = (r: number, h: number, n: number): PhysicsModel => {
+    const m = (n / 2) * r * r * Math.sin((2 * Math.PI) / n) * h * 1.24e-6, side = m * (r * r / 4 + h * h / 12);
+    return { ...model(block(1, 1, 1)), friction: 0.3, shape: buildCollisionShape(R, cylinder(r, h, n)), mass: { mass: m, center: [0, 0, h / 2], inertia: [side, side, (m * r * r) / 2, 0, 0, 0] } };
+  };
+
+  // Rapier keeps four contact corners per face; without care a 16-sided column (OpenSCAD's default for d = 10) fell over by itself.
+  it.each([3, 5, 6, 8, 12, 16, 24, 48])("a column with %i sides stands, and tips at the right angle", (n) => {
+    for (const [r, h] of [[15, 60], [15, 150]]) expect(testStand(R, column(r, h, n)).outcome, `${h} mm`).toBe("stands");
+    for (const direction of [0, 40]) {
+      const [t] = testTip(R, column(15, 100, n), { directions: [direction] });
+      const reach = Math.max(...Array.from({ length: n }, (_, k) => 15 * Math.cos((2 * Math.PI * k) / n - (direction * Math.PI) / 180)));
+      // It goes over an edge, so somewhere between the inner and the outer radius.
+      expect(t.tipsAt).toBeGreaterThan(degrees(Math.atan((15 * Math.cos(Math.PI / n)) / 50)) - 1);
+      expect(t.tipsAt).toBeLessThan(degrees(Math.atan(reach / 50)) + 1.5);
+    }
+  });
+
+  it("does not take the sway of a thin plate for the moment it falls", () => {
+    const plate = model(block(4, 40, 100), 0.5);
+    expect(testTip(R, plate, { directions: [0] })[0].tipsAt).toBeCloseTo(degrees(Math.atan(4 / 100)), 0);
+    const push = testPush(R, plate, { direction: 0, height: 100 });
+    expect(push.motion).toBe("tips");
+    expect(push.newtons / ((plate.mass.mass * GRAVITY * 2) / 100 / 1000)).toBeCloseTo(1, 1);
+  });
+
+  it("finds the angle of a flat plate that only tips near 80°", () => {
+    expect(testTip(R, model(block(50, 50, 10), 0.5), { directions: [0] })[0].tipsAt).toBeCloseTo(78.7, 0);
+  });
+});
+
 describe("push", () => {
+  it("refuses to push above the part", () => {
+    expect(() => testPush(R, model(block(40, 40, 40)), { height: 2000 })).toThrow(/misses the part, which is only about 40 mm high/);
+  });
+
   it("slides a wide block and tips a tall one, at the forces statics gives", () => {
     const wide = model(block(60, 60, 20));
     const slide = testPush(R, wide);
@@ -95,6 +131,12 @@ describe("push", () => {
 });
 
 describe("drop", () => {
+  it("counts bounces that take a few steps to turn around, and lands at free-fall speed", () => {
+    const r = testDrop(R, { ...model(block(40, 40, 20)), restitution: 0.5 }, { height: 300 });
+    expect(r.bounces).toBeGreaterThanOrEqual(2);
+    expect(testDrop(R, model(block(40, 40, 20)), { height: 5 }).impactSpeed).toBeCloseTo(Math.sqrt(2 * GRAVITY * 5), 3);
+  });
+
   it("hits at √(2gh) and stays on the table", () => {
     const m = model(block(40, 40, 20));
     const r = testDrop(R, m, { height: 500 });

@@ -41,7 +41,7 @@ describe("bodies", () => {
     const id = add(block(40, 20, 60), {}, { mass: 0.05, center: [10, 12, 14], inertia: [20, 30, 40, 0, 0, 0] });
     expect(table.mass(id)).toBeCloseTo(0.05, 6);
     const { position } = table.pose(id);
-    expect(distance(table.centerOfMass(id), [position[0] + 10, position[1] + 12, 14])).toBeLessThan(1e-3);
+    expect(distance(table.centerOfMass(id), [position[0] + 10, position[1] + 12, position[2] + 14])).toBeLessThan(1e-3);
     run(0.1);
     expect(table.mass(id)).toBeCloseTo(0.05, 6);
   });
@@ -134,7 +134,7 @@ describe("bodies", () => {
     const u = box([0, 0, 0], [300, 60, 10]);
     // Lay the seams across the path by building the runway from three hulls.
     const third = (i: number) => box([i * 100, 0, 0], [(i + 1) * 100, 60, 10]).positions;
-    const way = table.addModel({ ...buildCollisionShape(R, u), hulls: [third(0), third(1), third(2)] }, { ...solidMass(u), mass: 50 }, { friction: 0.35 });
+    const way = table.addModel({ ...buildCollisionShape(R, u), hulls: [third(0), third(1), third(2)] }, solidMass(u, 300), { friction: 0.35 }); // 54 kg: it stays put
     const y = table.pose(way).position[1] + 30;
     const id = add(block(20, 20, 10), { at: [-120, y], lift: 10, friction: 0.35 });
     run(0.2);

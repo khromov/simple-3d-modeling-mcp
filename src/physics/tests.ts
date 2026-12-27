@@ -4,6 +4,7 @@
  * results do not depend on each other and repeat exactly.
  */
 
+import { UserError } from "../errors.js";
 import type { Mesh } from "../geometry/mesh.js";
 import { DEFAULT_CUT_COLOR, DEFAULT_FACE_COLOR } from "../geometry/mesh.js";
 import type { MassProperties, Vec3 } from "../lab/types.js";
@@ -81,15 +82,16 @@ export function testStand(R: Rapier, model: PhysicsModel, opts: Turned = {}): St
 export interface TipResult {
   /** Downhill direction, degrees from +X. */
   direction: number;
-  /** What happens first as the table is tilted, and at which slope in degrees. Missing when it holds up to 80°. */
+  /** What happens first as the table is tilted, and at which slope in degrees. Missing when it holds up to 85°. */
   first?: { motion: Motion; angle: number };
-  /** Slope at which it falls over if it cannot slide. Missing when it holds up to 80°. */
+  /** Slope at which it falls over if it cannot slide. Missing when it holds up to 85°. */
   tipsAt?: number;
   /** Where it was when it gave way. */
   pose: Pose;
 }
 
-const MAX_SLOPE = 80;
+/** Flat plates tip at close to 80°, so go a little further. */
+export const MAX_SLOPE = 85;
 
 /** Tilts the table slowly until the model slides or falls over, once per direction. */
 export function testTip(R: Rapier, model: PhysicsModel, opts: Turned & { directions?: number[] } = {}): TipResult[] {
@@ -123,7 +125,7 @@ function tiltUntilItMoves(R: Rapier, model: PhysicsModel, opts: Turned, directio
     settle(table, id, 1);
     const watch = new MotionWatch(table, id);
     let lastStill = from;
-    for (let angle = from; angle < MAX_SLOPE; angle += rate * TIMESTEP) {
+    for (let angle = from; angle < MAX_SLOPE; angle += watch.ready ? rate * TIMESTEP : 0) {
       table.setTilt(angle, direction);
       table.step();
       const motion = watch.check();
@@ -162,6 +164,7 @@ function pushUntilItMoves(R: Rapier, model: PhysicsModel, opts: Turned & { direc
     const { min, max } = table.bounds(id);
     const direction = opts.direction ?? 0;
     const height = opts.height ?? (min[2] + max[2]) / 2;
+    if (height > max[2] + 0.5) throw new UserError(`A push ${opts.height} mm above the table misses the part, which is only about ${max[2].toFixed(0)} mm high.`);
     const [x, y] = table.centerOfMass(id);
     const a = (direction * Math.PI) / 180;
     const weight = (table.mass(id) * GRAVITY) / 1000;
@@ -202,19 +205,20 @@ export interface DropResult {
 
 export function testDrop(R: Rapier, model: PhysicsModel, opts: Turned & { height: number }): DropResult {
   return onTable(R, model, opts, opts.height, (table, id) => {
-    let speed = 0, bounces = 0, impactSpeed: number | undefined;
+    let falling = false, bounces = 0;
     const settled = settle(table, id, 15, undefined, 0, () => {
       const now = table.velocity(id).linear[2];
-      // In free fall the speed changes by g·dt per step; anything else is a contact.
-      const kick = now - speed + GRAVITY * TIMESTEP;
-      if (kick > 0.5 * GRAVITY * TIMESTEP) impactSpeed ??= Math.abs(speed);
-      if (speed < -50 && now > 50) bounces++;
-      speed = now;
+      // Contacts give a little, so turning around takes a few steps.
+      if (now < -50) falling = true;
+      else if (now > 50 && falling) {
+        falling = false;
+        bounces++;
+      }
     });
     const pose = table.pose(id);
     const up = rotate(pose.rotation, [0, 0, 1])[2];
     const lean = (Math.acos(Math.max(-1, Math.min(1, up))) * 180) / Math.PI;
-    const v = impactSpeed ?? 0;
+    const v = Math.sqrt(2 * GRAVITY * opts.height); // it starts at rest and hits nothing on its way
     return {
       height: opts.height,
       impactSpeed: v,

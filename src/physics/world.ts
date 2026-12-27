@@ -13,7 +13,7 @@
 import type * as RAPIER from "@dimforge/rapier3d-compat";
 import type { MassProperties, Vec3 } from "../lab/types.js";
 import { EVERYDAY_OBJECTS, type ObjectKind, type ObjectPart } from "./objects.js";
-import { sliceRoundFaces, type CollisionShape } from "./shape.js";
+import { outsideOf, sliceRoundFaces, type CollisionShape } from "./shape.js";
 
 export { EVERYDAY_OBJECTS, type EverydayObject, type ObjectKind, type ObjectPart } from "./objects.js";
 export { buildCollisionShape, type CollisionShape, type TriangleMesh } from "./shape.js";
@@ -142,7 +142,8 @@ export class TableWorld {
 
   addObject(kind: ObjectKind, opts: PlaceOptions = {}): BodyId {
     const object = EVERYDAY_OBJECTS[kind];
-    const parts = object.parts.filter((p) => !p.decoration).flatMap(partHulls).flatMap((h) => sliceRoundFaces(this.R, h));
+    const hulls = object.parts.filter((p) => !p.decoration).flatMap(partHulls), outside = outsideOf(hulls);
+    const parts = hulls.flatMap((h) => sliceRoundFaces(this.R, h, outside));
     const place = placement(parts, opts);
     const body = this.world.createRigidBody(this.bodyDesc(place));
     const colliders = this.addColliders(body, parts, object.frictionOnWood, object.restitution);
@@ -506,7 +507,7 @@ export class Push {
 
   /** @internal */
   apply(): void {
-    this.force += this.rate * TIMESTEP;
+    if (this.watch.ready) this.force += this.rate * TIMESTEP;
     const impulse = this.force * 1000 * TIMESTEP;
     this.body.applyImpulseAtPoint(xyz(this.direction.map((d) => d * impulse) as Vec3), xyz(this.point), true);
   }
@@ -524,7 +525,7 @@ export class Push {
   private end(state: Push["state"]): void {
     if (this.state !== "pushing") return;
     this.state = state;
-    this.force = 0;
+    if (state !== "held") this.force = 0; // what it withstood is the answer
     this.onEnd();
   }
 }
@@ -533,6 +534,8 @@ export class Push {
 export class MotionWatch {
   /** Whether the body stood still at the last check. */
   still = true;
+  /** Seconds since it last did. */
+  private restless = 0;
   private readonly start: Pose;
   private readonly center: Vec3;
   private readonly height: number;
@@ -545,12 +548,21 @@ export class MotionWatch {
     this.id = id;
     this.start = table.pose(id);
     this.center = table.centerOfMass(id);
-    this.height = Math.abs(this.center[2]);
+    this.height = Math.max(0, this.center[2] - table.bounds(id).min[2]); // it may stand on something else
+  }
+
+  /**
+   * Whether to push harder or tilt further. Contacts give a little, so slender parts sway before they really go:
+   * wait until that has calmed down, or the sway would pass for the moment they gave way.
+   */
+  get ready(): boolean {
+    return this.still || this.restless > 0.3;
   }
 
   check(): Motion | undefined {
     const { table, id } = this;
     this.still = table.isStill(id);
+    this.restless = this.still ? 0 : this.restless + TIMESTEP;
     const now = table.pose(id), c = table.centerOfMass(id);
     const tilt = tiltBetween(this.start.rotation, now.rotation);
     if (tilt > 5) return "tips";
@@ -697,10 +709,13 @@ function boundsOf(hulls: Float32Array[], pose: Pose): { min: Vec3; max: Vec3 } {
   return { min, max };
 }
 
+/** Things start this far above the table at least: for surfaces exactly in touch Rapier can pick a wrong contact direction and kick the part over. */
+const MIN_LIFT = 0.02;
+
 /** Lowest point `lift` above the table, middle of the footprint at `at`. */
 function placement(hulls: Float32Array[], { at = [0, 0], rotation = NO_ROTATION, lift = 0 }: PlaceOptions): Pose {
   const { min, max } = boundsOf(hulls, { position: [0, 0, 0], rotation });
-  return { position: [at[0] - (min[0] + max[0]) / 2, at[1] - (min[1] + max[1]) / 2, lift - min[2]], rotation };
+  return { position: [at[0] - (min[0] + max[0]) / 2, at[1] - (min[1] + max[1]) / 2, Math.max(lift, MIN_LIFT) - min[2]], rotation };
 }
 
 function worldInverseInertia(body: RAPIER.RigidBody): number[][] {

@@ -1,7 +1,7 @@
 /** Text of the physics_test tool. */
 
 import { fmtMm } from "../geometry/stats.js";
-import { directionName, type DropResult, type PushTestResult, type StandResult, type TipResult } from "./tests.js";
+import { directionName, MAX_SLOPE, type DropResult, type PushTestResult, type StandResult, type TipResult } from "./tests.js";
 
 const degrees = (v: number) => `${v < 10 ? v.toFixed(1) : Math.round(v)}°`;
 
@@ -25,9 +25,9 @@ export function describeStand(r: StandResult): string {
 export function describeTip(results: TipResult[]): string {
   const lines = results.map((r) => {
     const name = directionName(r.direction);
-    if (!r.first) return `- Toward the ${name}: holds at every slope up to 80°.`;
+    if (!r.first) return `- Toward the ${name}: holds at every slope up to ${MAX_SLOPE}°.`;
     if (r.first.motion === "tips") return `- Toward the ${name}: tips over at ${degrees(r.first.angle)}.`;
-    return `- Toward the ${name}: starts to slide at ${degrees(r.first.angle)}. ${r.tipsAt === undefined ? "It would not tip up to 80°, even with a grip." : `With a grip it would tip at ${degrees(r.tipsAt)}.`}`;
+    return `- Toward the ${name}: starts to slide at ${degrees(r.first.angle)}. ${r.tipsAt === undefined ? `It would not tip up to ${MAX_SLOPE}°, even with a grip.` : `With a grip it would tip at ${degrees(r.tipsAt)}.`}`;
   });
   const weakest = weakestDirection(results);
   if (weakest?.tipsAt !== undefined) {

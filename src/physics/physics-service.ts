@@ -62,7 +62,7 @@ export class PhysicsService {
       clearTimeout(task.timer);
       this.waiting.delete(reply.id);
       if (this.waiting.size === 0) worker.unref(); // an idle thread must not keep the process alive
-      if ("error" in reply) task.reject(new Error(reply.error));
+      if ("error" in reply) task.reject(reply.user ? new UserError(reply.error) : new Error(reply.error));
       else task.resolve(reply.outcome);
     });
     const onFailure = (error: Error) => {

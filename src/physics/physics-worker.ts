@@ -43,7 +43,7 @@ export interface PhysicsOutcome {
   volumeRatio: number;
 }
 
-export type PhysicsReply = { id: number; outcome: PhysicsOutcome } | { id: number; error: string };
+export type PhysicsReply = { id: number; outcome: PhysicsOutcome } /** `user`: the message is meant for the user (UserError), not a bug. */ | { id: number; error: string; user: boolean };
 
 if (import.meta.url.endsWith(".ts") && !process.versions.bun) {
   nodeModule.registerHooks({
@@ -102,6 +102,6 @@ port.on("message", async ({ id, key, mesh, print, held = [], run }: PhysicsJob) 
     }
     port.postMessage({ id, outcome: { report, pose, mass, friction: part.friction, volumeRatio: shape.volumeRatio } } satisfies PhysicsReply);
   } catch (e) {
-    port.postMessage({ id, error: (e as Error).message } satisfies PhysicsReply);
+    port.postMessage({ id, error: (e as Error).message, user: (e as Error).name === "UserError" } satisfies PhysicsReply);
   }
 });
