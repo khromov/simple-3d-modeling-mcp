@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { FaceSelector, Load, Vec3 } from "../../../src/lab/types.js";
+  import { untrack } from "svelte";
+  import type { FaceSelector, Load, Support } from "../../../src/lab/types.js";
   import { loadScale } from "../../../src/lab/colors.js";
   import PrintForm from "../components/PrintForm.svelte";
   import Section from "../components/Section.svelte";
@@ -88,7 +89,8 @@
   $effect(() => scene.setPlaces(marks, highlight));
   $effect(() => scene.setPicking(tool !== null));
   $effect(() => {
-    if (shown) scene.showField(shown.field, loadScale(1 / shown.summary.safetyFactor.value), shown.summary.safetyFactor.at, 1);
+    // The bend goes along: the effect below stays silent when the new result is drawn with the same one.
+    if (shown) scene.showField(shown.field, loadScale(1 / shown.summary.safetyFactor.value), shown.summary.safetyFactor.at, untrack(() => bend * sag));
     else scene.hideField();
   });
   $effect(() => scene.setBend(bend * sag));
@@ -157,6 +159,13 @@
     } catch {
       // Not remembered, but it still applies here.
     }
+  }
+
+  /** A row that is removed under the pointer never says that the pointer left. */
+  function changePlace(kind: PlaceKind, index: number, next: Support | Load | null) {
+    if (!next) highlight = null;
+    if (kind === "hold") test.setSupport(index, next as Support | null);
+    else test.setLoad(index, next as Load | null);
   }
 
   const setPointed = (id: string | null) => (highlight = id);
@@ -229,7 +238,7 @@
     {#if setup}
       <ul>
         {#each setup.supports as support, i (i)}
-          <SupportRow {support} {test} onpoint={(on) => setPointed(on ? `hold-${i}` : null)} onchange={(next) => test.setSupport(i, next)} />
+          <SupportRow {support} {test} onpoint={(on) => setPointed(on ? `hold-${i}` : null)} onchange={(next) => changePlace("hold", i, next)} />
         {:else}
           <li class="none">Nothing holds the part yet. Choose “Hold here” and click a face.</li>
         {/each}
@@ -242,7 +251,7 @@
     {#if setup}
       <ul>
         {#each setup.loads as load, i (i)}
-          <LoadRow {load} {test} {unit} onunit={setUnit} onpoint={(on) => setPointed(on ? `load-${i}` : null)} onchange={(next) => test.setLoad(i, next)} />
+          <LoadRow {load} {test} {unit} onunit={setUnit} onpoint={(on) => setPointed(on ? `load-${i}` : null)} onchange={(next) => changePlace("load", i, next)} />
         {:else}
           <li class="none">No load yet. Choose “Load here” and click a face.</li>
         {/each}

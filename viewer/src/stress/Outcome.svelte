@@ -25,11 +25,22 @@
   /** The same words as in the AI's report. The spot is marked in the model, so its coordinates would only be noise here. */
   const verdict = $derived(summary && judge(summary, "at the marked spot"));
 
+  /** Read out once per change; the percentage would be read out over and over. */
+  const announcement = $derived(verdict ? `${verdict.word}. ${verdict.text}` : status.state === "running" ? "Testing" : "");
+
+  let heading = $state<HTMLElement>();
+  function run() {
+    // The button is about to disappear, and the verdict comes up right under the title.
+    heading?.focus();
+    void test.run();
+  }
+
   const canRun = $derived(test.setup !== null && test.setup.supports.length > 0 && (test.setup.loads.length > 0 || test.setup.ownWeight));
 </script>
 
 <Section title="Force test">
-  <p class="title">{title}</p>
+  <p class="title" tabindex="-1" bind:this={heading}>{title}</p>
+  <p class="sr-only" role="status">{announcement}</p>
 
   {#if summary && verdict}
     <div class={["verdict", verdict.level]}>
@@ -59,14 +70,14 @@
     {/if}
     <p class="small">{SMALL_PRINT}</p>
   {:else if status.state === "running" || status.state === "done"}
-    <div class="running" role="status">
+    <div class="running">
       <span>Testing… {status.state === "running" ? Math.round(status.progress * 100) : 100}%</span>
       <progress max="1" value={status.state === "running" ? status.progress : 1} aria-label="Force test progress"></progress>
     </div>
   {:else}
     {#if status.state === "failed"}<p class="failed" role="alert">{status.message}</p>{/if}
     <p class="how">Hold a face, load another, then run the test to see where the part bends and breaks.</p>
-    <button class="btn primary run" disabled={!canRun} onclick={() => test.run()}>Run the test</button>
+    <button class="btn primary run" disabled={!canRun} onclick={run}>Run the test</button>
   {/if}
   {#if test.problem}<p class="failed" role="alert">{test.problem}</p>{/if}
 </Section>

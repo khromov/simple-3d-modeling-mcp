@@ -42,10 +42,12 @@ export class StressTest {
   /** Surfaces of the setup's places, by selectorKey(). */
   found = $state.raw<ReadonlyMap<string, Found>>(new Map());
 
+  /** What the server last said about this version. */
+  readonly #last = $derived.by(() => this.#connection.stressStatuses.get(this.version));
+
   readonly status = $derived.by<StressStatus>(() => {
-    const last = this.#connection.stressStatus;
     if (this.#starting) return { state: "running", progress: 0 };
-    return last?.version === this.version && last.status !== this.#outdated ? last.status : IDLE;
+    return this.#last && this.#last !== this.#outdated ? this.#last : IDLE;
   });
 
   readonly result = $derived.by<ShownResult | null>(() => {
@@ -81,14 +83,13 @@ export class StressTest {
     });
     // The status names a result; its field is fetched separately.
     $effect(() => {
-      const last = connection.stressStatus;
-      if (last?.version !== version || last.status.state !== "done") return;
-      const { status } = last;
+      const status = this.#last;
+      if (status?.state !== "done") return;
       void this.#sync
         .settled()
         .then(() => getStressField(version))
         .then((field) => {
-          if (this.#closed || connection.stressStatus?.status !== status || !this.setup) return;
+          if (this.#closed || this.#last !== status || !this.setup) return;
           this.#fetched = { status, field, setup: this.setup };
           if (this.result) onresult(this.result);
         })
@@ -98,8 +99,7 @@ export class StressTest {
     });
     // The server has taken up the run started here ("idle" is only its answer to the edit before that).
     $effect(() => {
-      const last = connection.stressStatus;
-      if (last?.version === version && last.status.state !== "idle") this.#starting = false;
+      if (this.#last && this.#last.state !== "idle") this.#starting = false;
     });
     $effect(() => () => (this.#closed = true));
   }
@@ -119,7 +119,7 @@ export class StressTest {
     if (!this.setup) return;
     const next = { ...this.setup, ...part };
     if (JSON.stringify(next) === JSON.stringify(this.setup)) return;
-    this.#outdated = this.#connection.stressStatus?.status ?? null;
+    this.#outdated = this.#last ?? null;
     this.#sync.edit(next);
   }
 

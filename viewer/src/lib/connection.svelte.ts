@@ -9,9 +9,10 @@ const RETRY_MS = 2000;
 export class ViewerConnection {
   status = $state<ConnectionStatus>("connecting");
   history = $state.raw<HistoryEntry[]>([]);
-  /** The latest force test setup and status the server sent, with the version each belongs to. */
+  /** The latest force test setup the server sent, with the version it belongs to. */
   stressSetup = $state.raw<{ version: number; setup: StressSetup } | null>(null);
-  stressStatus = $state.raw<{ version: number; status: StressStatus } | null>(null);
+  /** The latest status per version: another page may be testing another one. */
+  stressStatuses = $state.raw<ReadonlyMap<number, StressStatus>>(new Map());
 
   readonly #onUpdate: (update: ModelUpdate) => void;
   readonly #onShowMode: (mode: ShowMode["mode"]) => void;
@@ -74,7 +75,7 @@ export class ViewerConnection {
     } else if (msg.type === "stress-setup") {
       this.stressSetup = { version: msg.version, setup: msg.setup };
     } else if (msg.type === "stress-status") {
-      this.stressStatus = { version: msg.version, status: msg.status };
+      this.stressStatuses = new Map(this.stressStatuses).set(msg.version, msg.status);
     } else if (msg.type === "show-mode") {
       this.#onShowMode(msg.mode);
     }

@@ -29,6 +29,7 @@ describe("viewer lab endpoints", () => {
     await new Promise((resolve) => ws.once("open", resolve));
     return {
       close: () => ws.close(),
+      send: (message: unknown) => ws.send(JSON.stringify(message)),
       async next(match: (m: Record<string, any>) => boolean) {
         for (;;) {
           const i = seen.findIndex(match);
@@ -120,6 +121,21 @@ describe("viewer lab endpoints", () => {
     expect(runner.runs).toHaveLength(0);
     expect((await fetch(`${url}/lab/setup/99`)).status).toBe(404);
     expect((await fetch(`${url}/lab/nonsense`)).status).toBe(404);
+  });
+
+  it("knows which version the user looks at, also after a reload", async () => {
+    const mesh = box([0, 0, 0], [10, 10, 10]);
+    server.pushModel({ mesh, stats: computeStats(mesh), title: "Second", key: "second" });
+    const page = await listen();
+    expect(server.focused?.version).toBe(2);
+    page.send({ type: "request-model", version: 1 });
+    await page.next((m) => m.type === "model-update" && m.version === 1);
+    expect(server.focused?.version).toBe(1);
+    page.close();
+    const reloaded = await listen();
+    expect((await reloaded.next((m) => m.type === "model-update")).version).toBe(2);
+    expect(server.focused?.version).toBe(2);
+    reloaded.close();
   });
 
   it("stops the solver with the server", async () => {

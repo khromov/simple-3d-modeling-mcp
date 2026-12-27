@@ -171,13 +171,16 @@ export class TablePlay {
       this.#current.title = title;
       for (const t of this.#things) if (t.version === version) t.name = title;
       this.#changed();
+      // Sent again after a lost connection, during which the AI may have changed the settings.
+      if (JSON.stringify(print) !== JSON.stringify(this.#print)) await this.setPrint(print);
       return;
     }
     if (this.#closed) return;
     const turn = ++this.#followTurn;
     await this.#busy(async () => {
       this.#print = print;
-      const [world, data, mass] = await Promise.all([this.#ready, this.#version(version, mesh), this.#mass(version)]);
+      const [world, data] = await Promise.all([this.#ready, this.#version(version, mesh), this.#mass(version)]);
+      const mass = await this.#massNow(version);
       if (this.#closed || turn !== this.#followTurn) return;
       const old = this.#things.filter((t) => t.version !== undefined && t.version === this.#current?.version);
       this.#current = { version, title };
@@ -212,7 +215,18 @@ export class TablePlay {
     await this.#busy(async () => {
       const world = await this.#ready;
       const versions = [...new Set(this.#things.flatMap((t) => t.version ?? []))];
-      const loaded = new Map(await Promise.all(versions.map(async (v) => [v, { data: await this.#version(v), mass: await this.#mass(v) }] as const)));
+      // One by one: the server forgets old versions, and their copies must not hold up the others.
+      const loaded = new Map<number, { data: VersionData; mass: MassProperties }>();
+      const kept: number[] = [];
+      await Promise.all(
+        versions.map(async (v) => {
+          try {
+            loaded.set(v, { data: await this.#version(v), mass: await this.#mass(v) });
+          } catch {
+            kept.push(v);
+          }
+        }),
+      );
       if (this.#closed || turn !== this.#printTurn) return;
       for (const t of this.#things) {
         const l = t.version === undefined ? undefined : loaded.get(t.version);
@@ -223,6 +237,7 @@ export class TablePlay {
         world.setVelocity(t.body, linear, angular);
       }
       this.#wake();
+      if (kept.length > 0) throw new Error(`${kept.map((v) => `v${v}`).join(", ")} could not be weighed again and ${kept.length === 1 ? "keeps its" : "keep their"} old weight.`);
     });
   }
 
@@ -232,7 +247,8 @@ export class TablePlay {
     if (v === undefined || !this.#print) return;
     const name = title ?? (v === this.#current?.version ? this.#current.title : `Version ${v}`);
     await this.#busy(async () => {
-      const [, data, mass] = await Promise.all([this.#ready, this.#version(v), this.#mass(v)]);
+      const [, data] = await Promise.all([this.#ready, this.#version(v), this.#mass(v)]);
+      const mass = await this.#massNow(v);
       if (this.#closed) return;
       this.#ratios.set(v, { name: `v${v}`, ratio: data.shape.volumeRatio });
       this.#select(this.#place({ kind: "model", version: v, name }, data, mass));
@@ -643,6 +659,15 @@ export class TablePlay {
       mass.catch(() => this.#masses.delete(key));
     }
     return mass;
+  }
+
+  /** The mass with the settings in force now: they can change while a shape is being built, which takes seconds. */
+  async #massNow(version: number): Promise<MassProperties> {
+    for (;;) {
+      const print = this.#print;
+      const mass = await this.#mass(version);
+      if (print === this.#print) return mass;
+    }
   }
 
   /** Meshes are large: keep only those on the table, and the current one. */

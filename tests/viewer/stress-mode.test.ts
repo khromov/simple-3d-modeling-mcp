@@ -187,6 +187,18 @@ describe("FaceFinder", () => {
     expect(asked).toHaveLength(1);
   });
 
+  it("limits its memory by the size of the answers", async () => {
+    let asked = 0;
+    const big = { ...region([0, 0, 1]), positions: new Array(400).fill(0) };
+    const finder = new FaceFinder(async () => (asked++, big), 300, 1000);
+    for (const key of ["a", "b", "c"]) await finder.get(key, { side: "top" });
+    await finder.get("c", { side: "top" });
+    await finder.get("b", { side: "top" });
+    expect(asked).toBe(3); // the two newest fit
+    await finder.get("a", { side: "top" });
+    expect(asked).toBe(4);
+  });
+
   it("drops the questions in between while hovering", async () => {
     const { finder, asked } = start();
     const answers = ["a", "b", "c"].map((key) => finder.hover(key, { side: "top" }));
