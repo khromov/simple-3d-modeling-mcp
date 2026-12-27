@@ -128,6 +128,7 @@
     {fallen}
     ontool={(tool) => play.setTool(tool)}
     onbringback={() => play.bringBack()}
+    onresetobjects={() => play.resetObjects()}
     onresetview={() => play.stage.resetView()}
   />
 </div>

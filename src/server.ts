@@ -595,7 +595,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
         "Simulate a load on the 3D-printed model: will it break, how far does it bend, and how much does it sag when the load stays on for days to years (PLA creeps a lot). Accounts for plastic, walls, infill and print direction. Returns a safety factor, stress, bending, sag over time and a picture of the bent part. Anything you leave out keeps the setup shown in the viewer, which the user can edit by clicking faces; call stress_setup to read it.",
       schema: z.object({
         ...sourceShape,
-        supports: z.array(supportSchema).min(1).max(32).optional().describe(`Where the part is held. at: ${PLACES}`),
+        supports: z.array(supportSchema).min(1).max(32).optional().describe(`What the part is attached to. A side stands for a surface of the room: bottom = floor, top = ceiling, left/right/front/back = walls. at: ${PLACES}`),
         loads: z.array(loadSchema).max(32).optional().describe("Forces on the part. `at` works as in supports."),
         print: printSchema.partial().optional().describe("Print settings to change (default: PLA, 3 walls, 15% infill, printed Z up)"),
         ownWeight: z.boolean().optional().describe("Include the part's own weight (default true)"),

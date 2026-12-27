@@ -41,6 +41,7 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import type { Vec3 } from "../../../src/lab/types.js";
 import type { ObjectKind } from "../../../src/physics/objects.js";
 import type { Pose } from "../../../src/physics/world.js";
+import { jumpTo } from "../lib/camera.js";
 import type { ViewerMesh } from "../lib/mesh.js";
 import type { Ray } from "./drag.js";
 import { ObjectMeshes } from "./object-meshes.js";
@@ -356,8 +357,7 @@ export class TableStage {
 
   resetView(): void {
     if (!this.#home) return;
-    this.#camera.position.copy(this.#home.position);
-    this.#controls.target.copy(this.#home.target);
+    jumpTo(this.#controls, this.#camera, this.#home);
     this.invalidate();
   }
 

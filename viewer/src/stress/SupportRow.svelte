@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Support } from "../../../src/lab/types.js";
   import PlaceRow from "./PlaceRow.svelte";
-  import { KINDS } from "./places.js";
+  import { kindsOf, roomLabel } from "./places.js";
   import type { StressTest } from "./stress-test.svelte.js";
 
   interface Props {
@@ -13,13 +13,18 @@
   }
 
   let { support, test, onpoint, onchange }: Props = $props();
+
+  const side = $derived("side" in support.at ? support.at.side : null);
+  /** Shows when only an edge or a bump of the part reaches the wall. */
+  const area = $derived(test.region(support.at)?.area);
+  const areaText = $derived(area === undefined ? undefined : `touches on ${area >= 100 ? `${(area / 100).toFixed(area >= 1000 ? 0 : 1)} cm²` : `${area.toPrecision(2)} mm²`}`);
   const id = $props.id();
 </script>
 
-<PlaceRow at={support.at} {test} {onpoint} onplace={(at) => onchange({ ...support, at })} onremove={() => onchange(null)}>
+<PlaceRow at={support.at} {test} label={side ? roomLabel(side) : undefined} note={areaText} {onpoint} onplace={(at) => onchange({ ...support, at })} onremove={() => onchange(null)}>
   <fieldset>
-    <legend class="sr-only">How it is held</legend>
-    {#each KINDS as kind (kind.id)}
+    <legend class="sr-only">How it is attached</legend>
+    {#each kindsOf(support.at) as kind (kind.id)}
       <label class={{ on: support.kind === kind.id }} title={kind.title}>
         <input class="sr-only" type="radio" name="{id}-kind" checked={support.kind === kind.id} onchange={() => onchange({ ...support, kind: kind.id })} />
         {kind.label}

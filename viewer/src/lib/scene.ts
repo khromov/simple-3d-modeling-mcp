@@ -29,6 +29,7 @@ import {
   WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { jumpTo } from "./camera.js";
 import type { ViewerMesh } from "./mesh.js";
 
 Object3D.DEFAULT_UP.set(0, 0, 1); // OpenSCAD is Z-up
@@ -199,9 +200,7 @@ export class ViewerScene {
   }
 
   resetView(): void {
-    if (!this.#home) return;
-    this.#camera.position.copy(this.#home.position);
-    this.#controls.target.copy(this.#home.target);
+    if (this.#home) jumpTo(this.#controls, this.#camera, this.#home);
   }
 
   /** Replaces the model. Keeps the camera unless the model's size changed a lot. */

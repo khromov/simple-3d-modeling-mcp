@@ -145,7 +145,7 @@ Holes and inner corners are slightly filled in for contacts (about 1 mm, more in
 
 ### Stress
 
-A finite element simulation of the printed part. Click faces to hold or load them, run the test, and see the bent part, its weakest spot and a chart of how it sags while the load stays on.
+A finite element simulation of the printed part. Pick what the part is attached to (floor, ceiling, a wall, or a spot you click), click where something presses or hangs on it, run the test, and see the bent part, its weakest spot and a chart of how it sags while the load stays on.
 
 - The part is split into small cells: solid walls and top/bottom layers, softer infill, and weaker bonds between layers
 - Material data comes from data sheets and papers on printed specimens; `src/lab/materials.ts` lists the source of every number and marks the estimates

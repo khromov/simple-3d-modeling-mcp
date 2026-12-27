@@ -1,7 +1,7 @@
-/** Plain words and arithmetic for what the user puts on the model: held faces and loads. No DOM, no three.js. */
+/** Plain words and arithmetic for what the part is attached to and what presses on it. No DOM, no three.js. */
 
 import { bendScale } from "../../../src/lab/colors.js";
-import type { FaceRegion, FaceSelector, Load, SagPoint, Side, Support, Vec3 } from "../../../src/lab/types.js";
+import type { FaceRegion, FaceSelector, Load, SagPoint, Side, StressSetup, Support, Vec3 } from "../../../src/lab/types.js";
 
 /** N per kg, as in src/lab/report.ts. */
 export const G = 9.81;
@@ -18,6 +18,18 @@ export const SIDES: { id: Side; label: string }[] = [
   { id: "back", label: "Back side" },
 ];
 
+/** What a part can be attached to, in the words of the room it is used in. */
+export const ROOM: { side: Side; label: string }[] = [
+  { side: "bottom", label: "Floor" },
+  { side: "top", label: "Ceiling" },
+  { side: "back", label: "Back wall" },
+  { side: "left", label: "Left wall" },
+  { side: "right", label: "Right wall" },
+  { side: "front", label: "Front wall" },
+];
+
+export const roomLabel = (side: Side): string => ROOM.find((r) => r.side === side)!.label;
+
 export const DIRECTIONS: { id: Exclude<Direction, "custom">; label: string; vector?: Vec3 }[] = [
   { id: "down", label: "Down", vector: [0, 0, -1] },
   { id: "up", label: "Up", vector: [0, 0, 1] },
@@ -29,10 +41,14 @@ export const DIRECTIONS: { id: Exclude<Direction, "custom">; label: string; vect
   { id: "front", label: "Front (-Y)", vector: [0, -1, 0] },
 ];
 
-export const KINDS: { id: Support["kind"]; label: string; title: string }[] = [
-  { id: "fixed", label: "Fixed", title: "Screwed or glued down: it cannot move or turn" },
-  { id: "resting", label: "Resting", title: "Only lying on something: it can slide and turn" },
-];
+/** How a part is attached there. "Resting" is standing on a floor, and touching anything else. */
+export function kindsOf(at: FaceSelector): { id: Support["kind"]; label: string; title: string }[] {
+  const floor = "side" in at && at.side === "bottom";
+  return [
+    { id: "fixed", label: "Screwed or glued", title: "It cannot move, turn or come off" },
+    { id: "resting", label: floor ? "Just standing" : "Just touching", title: "Nothing keeps it there: it can slide, tip and lift off" },
+  ];
+}
 
 const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const round = (v: number, digits = 3) => Math.round(v * 10 ** digits) / 10 ** digits;
@@ -98,6 +114,29 @@ export function placeName(at: FaceSelector, region: FaceRegion | undefined): str
   const face = region ? facing(region) : "Face";
   return at.radius === undefined ? face : `Round patch on the ${face.toLowerCase()}`;
 }
+
+/** The test in one sentence, so that a mistake in the setup is noticed before running it. */
+export function setupSentence(setup: Pick<StressSetup, "supports" | "loads" | "ownWeight">, unit: Unit, regionOf: (at: FaceSelector) => FaceRegion | undefined): string {
+  if (setup.supports.length === 0) return "The part is not attached to anything yet.";
+  const spot = (at: FaceSelector) => {
+    const name = placeName(at, regionOf(at)).toLowerCase();
+    return "side" in at ? `its ${name}` : name.startsWith("round") || name.startsWith("surface") ? `a ${name.replace(/^round patch/, "spot")}` : `its ${name}`;
+  };
+  const attached = setup.supports.map(({ at, kind }) => {
+    const where = "side" in at ? `the ${roomLabel(at.side).toLowerCase()}` : spot(at);
+    if (kind === "fixed") return "side" in at ? `fixed to ${where}` : `held at ${where}`;
+    return "side" in at && at.side === "bottom" ? "standing on the floor" : `resting against ${where}`;
+  });
+  const words: Record<Direction, string> = {
+    down: "pushing down on", up: "pushing up on", into: "pressing on", out: "pulling on", custom: "pushing on",
+    right: "pushing to the right on", left: "pushing to the left on", back: "pushing to the back on", front: "pushing to the front on",
+  };
+  const loads = setup.loads.map((load) => `${amountText(load, unit)} ${words[directionOf(load.force, regionOf(load.at))]} ${spot(load.at)}`);
+  const carrying = loads.length > 0 ? `, with ${join(loads)}` : setup.ownWeight ? ", carrying only its own weight" : ". Nothing presses on it yet";
+  return `The part is ${join(attached)}${carrying}.`;
+}
+
+const join = (parts: string[]): string => (parts.length < 2 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`);
 
 /** Equal selectors have equal keys, whoever wrote them. */
 export function selectorKey(at: FaceSelector): string {

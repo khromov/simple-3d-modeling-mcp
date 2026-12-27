@@ -6,6 +6,7 @@
 
 import {
   AlwaysDepth,
+  BackSide,
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
@@ -15,6 +16,7 @@ import {
   DirectionalLight,
   DoubleSide,
   EdgesGeometry,
+  FrontSide,
   GridHelper,
   Group,
   HemisphereLight,
@@ -22,12 +24,14 @@ import {
   LineLoop,
   LineSegments,
   MathUtils,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshPhongMaterial,
   MOUSE,
   Object3D,
   PerspectiveCamera,
+  PlaneGeometry,
   Raycaster,
   RepeatWrapping,
   Scene,
@@ -40,7 +44,8 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { loadColor } from "../../../src/lab/colors.js";
-import type { FaceRegion, StressField, Vec3 } from "../../../src/lab/types.js";
+import type { FaceRegion, Side, StressField, Vec3 } from "../../../src/lab/types.js";
+import { jumpTo } from "../lib/camera.js";
 import type { ViewerMesh } from "../lib/mesh.js";
 
 Object3D.DEFAULT_UP.set(0, 0, 1); // OpenSCAD is Z-up
@@ -54,9 +59,11 @@ export interface PlaceMark {
   label: string;
   /** Loads: which way the arrow points. */
   force?: Vec3;
+  /** Attached to a surface of the room: draw it there. */
+  wall?: Side;
 }
 
-export type Preview = { kind: PlaceKind; region?: FaceRegion; ring?: { at: Vec3; normal: Vec3; radius: number } };
+export type Preview = { kind: PlaceKind; wall?: Side; region?: FaceRegion; ring?: { at: Vec3; normal: Vec3; radius: number } };
 
 /** What the pointer is on. */
 export interface Hit {
@@ -93,6 +100,8 @@ interface Label {
   at: Vector3;
   /** Where the face it belongs to is, and which way that looks (zero: every way). */
   face?: { at: Vector3; normal: Vector3 };
+  /** Belongs to something larger than the view: keep the tag inside it. */
+  keepInside?: boolean;
 }
 
 /** A pointer that moved less than this between press and release was a click, not a drag. */
@@ -128,6 +137,40 @@ function pattern(kind: PlaceKind, ink: string, under: string): CanvasTexture {
   texture.anisotropy = 4;
   return texture;
 }
+
+/** Thin, widely spaced hatching: the sign for a wall in a section drawing. */
+function wallPattern(ink: string, under: string): CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext("2d")!;
+  c.fillStyle = under;
+  c.fillRect(0, 0, size, size);
+  c.strokeStyle = ink;
+  c.globalAlpha = 0.45;
+  c.lineWidth = 3;
+  for (const x of [-size, 0, size]) {
+    c.beginPath();
+    c.moveTo(x - 4, size + 4);
+    c.lineTo(x + size + 4, -4);
+    c.stroke();
+  }
+  const texture = new CanvasTexture(canvas);
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.colorSpace = SRGBColorSpace;
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/** Which way each surface of the room faces: toward the part. */
+const WALLS: Record<Side, { axis: 0 | 1 | 2; end: "min" | "max"; normal: Vec3 }> = {
+  bottom: { axis: 2, end: "min", normal: [0, 0, 1] },
+  top: { axis: 2, end: "max", normal: [0, 0, -1] },
+  left: { axis: 0, end: "min", normal: [1, 0, 0] },
+  right: { axis: 0, end: "max", normal: [-1, 0, 0] },
+  front: { axis: 1, end: "min", normal: [0, 1, 0] },
+  back: { axis: 1, end: "max", normal: [0, -1, 0] },
+};
 
 /** A region as a mesh whose pattern repeats every `period` mm, projected along each triangle's main axis. */
 function regionGeometry(region: FaceRegion, period: number): BufferGeometry {
@@ -208,6 +251,9 @@ export class StressScene {
     hold: new MeshBasicMaterial({ transparent: true, side: DoubleSide, depthWrite: false }),
     load: new MeshBasicMaterial({ transparent: true, side: DoubleSide, depthWrite: false }),
   };
+  /** A wall is solid seen from the part's side. From behind it is only a hint, so that it never hides the part. */
+  readonly #wall = new MeshBasicMaterial({ transparent: true, side: FrontSide, depthWrite: false });
+  readonly #wallBehind = new MeshBasicMaterial({ transparent: true, side: BackSide, depthWrite: false, opacity: 0.07 });
   readonly #arrow = new MeshPhongMaterial({ shininess: 10, specular: 0x111111 });
   /** Shows through the part where the arrow is behind or inside it. */
   readonly #arrowHidden = new MeshBasicMaterial({ transparent: true, opacity: 0.28, depthTest: false, depthWrite: false });
@@ -228,6 +274,8 @@ export class StressScene {
   #ghostGeometry: EdgesGeometry | null = null;
   #grid: GridHelper | null = null;
   #gridSize = 200;
+  /** Off while the part hangs on a wall or the ceiling: a grid under it would look like a floor. */
+  #onFloor = true;
   /** Half the part's diagonal, mm. */
   #radius = 50;
   #home: { position: Vector3; target: Vector3 } | null = null;
@@ -328,9 +376,7 @@ export class StressScene {
   }
 
   resetView(): void {
-    if (!this.#home) return;
-    this.#camera.position.copy(this.#home.position);
-    this.#controls.target.copy(this.#home.target);
+    if (this.#home) jumpTo(this.#controls, this.#camera, this.#home);
   }
 
   /** Length of the part's diagonal, mm. */
@@ -385,9 +431,18 @@ export class StressScene {
     disposeAll(this.#places);
     for (const { element } of this.#labels) element.remove();
     this.#labels = [];
+    const walls = places.flatMap((p) => p.wall ?? []);
+    this.#onFloor = walls.length === 0 || walls.includes("bottom");
+    this.#stage(this.#field !== null);
     for (const place of places) {
       const strong = place.id === highlight;
       this.#places.add(...this.#regionObjects(place.kind, place.region, strong ? 0.6 : 1));
+      if (place.wall) {
+        const { objects, labelAt } = this.#wallObjects(place.wall);
+        this.#places.add(...objects);
+        this.#labels.push({ ...this.#label(place.label, `hold${strong ? " strong" : ""}`, labelAt), keepInside: true });
+        continue;
+      }
       const touch = anchor(place.region, place.force);
       let labelAt = touch;
       if (place.force && Math.hypot(...place.force) > 0) labelAt = this.#addArrow(touch, place.force, place.region.normal, strong);
@@ -400,6 +455,7 @@ export class StressScene {
   setPreview(preview: Preview | null): void {
     disposeAll(this.#preview);
     if (!preview) return;
+    if (preview.wall) this.#preview.add(...this.#wallObjects(preview.wall).objects);
     if (preview.region) this.#preview.add(...this.#regionObjects(preview.kind, preview.region, 1.4));
     if (preview.ring) {
       const { at, normal, radius } = preview.ring;
@@ -505,7 +561,8 @@ export class StressScene {
       this.#patterns[kind].dispose();
       this.#outlines[kind].dispose();
     }
-    for (const m of [this.#modelMaterial, this.#fieldMaterial, this.#edgeMaterial, this.#ghostMaterial, this.#arrow, this.#arrowHidden, this.#spotMaterial, this.#spotRing]) m.dispose();
+    this.#wall.map?.dispose();
+    for (const m of [this.#wall, this.#wallBehind, this.#modelMaterial, this.#fieldMaterial, this.#edgeMaterial, this.#ghostMaterial, this.#arrow, this.#arrowHidden, this.#spotMaterial, this.#spotRing]) m.dispose();
     this.#renderer.dispose();
     // dispose() keeps the WebGL context; release it so that switching modes doesn't pile them up.
     this.#renderer.forceContextLoss();
@@ -555,9 +612,15 @@ export class StressScene {
     if (!container) return;
     const w = container.clientWidth, h = container.clientHeight;
     const v = new Vector3();
-    const put = ({ element, at, face }: Label) => {
+    const put = ({ element, at, face, keepInside }: Label) => {
       v.copy(at).add(this.#root.position).project(this.#camera);
-      element.style.transform = `translate(${Math.round(((v.x + 1) / 2) * w)}px, ${Math.round(((1 - v.y) / 2) * h)}px)`;
+      let x = ((v.x + 1) / 2) * w, y = ((1 - v.y) / 2) * h;
+      if (keepInside) {
+        // The tag hangs above its point, centred on it.
+        x = MathUtils.clamp(x, 60, w - 60);
+        y = MathUtils.clamp(y, 50, h - 90);
+      }
+      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
       element.hidden = v.z > 1;
       // On the far side of the part: the tag would otherwise seem to belong to what is in front.
       if (face) element.classList.toggle("behind", v.copy(this.#camera.position).sub(this.#root.position).sub(face.at).dot(face.normal) < 0);
@@ -572,6 +635,29 @@ export class StressScene {
     // Small patches get a finer pattern, so that it still reads as one.
     const geometry = regionGeometry(region, Math.min(this.#radius * 0.07, Math.sqrt(region.area) / 3.5) * density);
     return [new Mesh(geometry, this.#patterns[kind]), new LineSegments(new EdgesGeometry(geometry, 40), this.#outlines[kind])];
+  }
+
+  /** The floor, a wall or the ceiling right where the part touches it. `labelAt` is on its edge, clear of the part. */
+  #wallObjects(side: Side): { objects: Object3D[]; labelAt: Vector3 } {
+    const { axis, end, normal } = WALLS[side];
+    const box = this.#model!.geometry.boundingBox!;
+    const size = box.getSize(new Vector3()), center = box.getCenter(new Vector3());
+    const margin = this.#radius * 0.4;
+    const [u, v] = ([[1, 2], [0, 2], [0, 1]] as const)[axis];
+    const width = size.getComponent(u) + 2 * margin, height = size.getComponent(v) + 2 * margin;
+    // A plane whose own X and Y run along the other two axes, a hair outside the part.
+    const at = center.setComponent(axis, box[end].getComponent(axis) - normal[axis] * this.#radius * 0.004);
+    const x = new Vector3().setComponent(u, 1), y = new Vector3().setComponent(v, 1), z = new Vector3(...normal);
+    if (x.clone().cross(y).dot(z) < 0) x.negate();
+    const geometry = new PlaneGeometry(width, height);
+    const uv = geometry.getAttribute("uv") as BufferAttribute;
+    const period = this.#radius * 0.13;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * width) / period, (uv.getY(i) * height) / period);
+    geometry.applyMatrix4(new Matrix4().makeBasis(x, y, z).setPosition(at));
+    const labelAt = at.clone();
+    if (axis === 2) labelAt.y -= height / 2;
+    else labelAt.z += height / 2;
+    return { objects: [new Mesh(geometry, this.#wall), new Mesh(geometry, this.#wallBehind), new LineSegments(new EdgesGeometry(geometry), this.#outlines.hold)], labelAt };
   }
 
   /** Draws a force at a point; pushes end at the surface, pulls start there. Returns where its label goes. */
@@ -604,7 +690,7 @@ export class StressScene {
 
   /** Setup or result. The result gets flatter, neutral light: its colours have to match the legend, also on shaded sides. */
   #stage(result: boolean): void {
-    if (this.#grid) this.#grid.visible = !result; // a part that sags below it would be crossed by its lines
+    if (this.#grid) this.#grid.visible = !result && this.#onFloor; // a part that sags below it would be crossed by its lines
     this.#hemi.intensity = result ? 2.5 : 1.6;
     this.#key.intensity = result ? 0.8 : 1.4;
     this.#hemi.groundColor.set(result ? 0xc4c0b8 : this.#dark ? THEMES.dark.ground : THEMES.light.ground);
@@ -622,6 +708,10 @@ export class StressScene {
       this.#patterns[kind].map = pattern(kind, t[kind], t.under);
       this.#patterns[kind].needsUpdate = true;
     }
+    this.#wall.map?.dispose();
+    this.#wall.map = wallPattern(t.hold, t.under);
+    this.#wall.needsUpdate = true;
+    this.#wallBehind.color.set(t.hold);
     this.#arrow.color.set(t.load);
     this.#arrowHidden.color.set(t.load);
     this.#spotMaterial.color.set(t.edges);
@@ -637,7 +727,7 @@ export class StressScene {
     const t = this.#dark ? THEMES.dark : THEMES.light;
     this.#grid = new GridHelper(this.#gridSize, Math.min(100, Math.round(this.#gridSize / 10)), t.gridCenter, t.gridLines);
     this.#grid.rotation.x = Math.PI / 2; // XY plane
-    this.#grid.visible = this.#field === null;
+    this.#grid.visible = this.#field === null && this.#onFloor;
     this.#scene.add(this.#grid);
   }
 

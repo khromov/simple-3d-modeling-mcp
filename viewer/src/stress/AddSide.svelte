@@ -4,14 +4,12 @@
   import { SIDES } from "./places.js";
 
   interface Props {
-    /** "held" or "loaded", for the labels. */
-    what: string;
     onadd: (side: Side) => void;
   }
 
-  let { what, onadd }: Props = $props();
+  let { onadd }: Props = $props();
 
-  let side = $state<Side>(SIDES[0].id);
+  let side = $state<Side>("top");
 </script>
 
 <!--
@@ -19,10 +17,10 @@
   on Windows and Linux, a closed list changes with every press of an arrow key.
 -->
 <div class="add">
-  <select aria-label="Side to add as {what}" bind:value={side}>
+  <select aria-label="Side to put a weight on" bind:value={side}>
     {#each SIDES as { id, label } (id)}<option value={id}>{label}</option>{/each}
   </select>
-  <button aria-label="Add this side as {what}" title="Add this side" onclick={() => onadd(side)}><Plus size={14} strokeWidth={2.5} /></button>
+  <button aria-label="Put a weight on this side" title="Put a weight on this side" onclick={() => onadd(side)}><Plus size={14} strokeWidth={2.5} /></button>
 </div>
 
 <style>

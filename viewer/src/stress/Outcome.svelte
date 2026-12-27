@@ -11,11 +11,15 @@
   interface Props {
     test: StressTest;
     title: string;
+    /** The setup in one sentence. */
+    sentence: string;
+    /** The model shows the setup although there is a result. */
+    showSetup: boolean;
     /** Index into the result's sag: the moment shown in the model. */
     moment: number;
   }
 
-  let { test, title, moment = $bindable() }: Props = $props();
+  let { test, title, sentence, showSetup = $bindable(), moment = $bindable() }: Props = $props();
 
   const status = $derived(test.status);
   const result = $derived(test.result);
@@ -50,6 +54,7 @@
       </p>
       <p>{verdict.text}</p>
     </div>
+    <button class="btn back" onclick={() => (showSetup = !showSetup)}>{showSetup ? "Show the result" : "Back to the setup"}</button>
     <dl>
       <div><dt>{summary.tooWarm ? "Would hold cool" : "Holds"}</dt><dd>{factor >= 100 ? "100×+" : `${factor.toFixed(1)}×`}<small>this load</small></dd></div>
       <div><dt>Bends</dt><dd>{movementText(summary.maxDeflection.value)}</dd></div>
@@ -75,7 +80,7 @@
     </div>
   {:else}
     {#if status.state === "failed"}<p class="failed" role="alert">{status.message}</p>{/if}
-    <p class="how">Hold a face, load another, then run the test to see where the part bends and breaks.</p>
+    <p class="how">{sentence}</p>
     <button class="btn primary run" disabled={!canRun} onclick={run}>Run the test</button>
   {/if}
   {#if test.problem}<p class="failed" role="alert">{test.problem}</p>{/if}
@@ -86,6 +91,7 @@
   .how { color: var(--ink-soft); }
   .run { width: 100%; min-height: 44px; margin-top: 12px; font-size: 14px; }
   .run:disabled { opacity: 0.55; cursor: not-allowed; }
+  .back { width: 100%; min-height: 36px; margin-top: 14px; }
   .failed { margin: 8px 0; color: var(--bad); font-weight: 550; overflow-wrap: anywhere; }
 
   .running { display: flex; flex-direction: column; gap: 8px; font-weight: 600; }

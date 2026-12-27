@@ -88,7 +88,9 @@ interface Thing {
   name: string;
   version?: number;
   body: BodyId;
-  /** How it was put down, for putting it down again. */
+  /** Where it started on the table; "Reset objects" puts it back there. */
+  home: [number, number];
+  /** How it was put down last. */
   at: [number, number];
   rotation: Quat;
   fallen: boolean;
@@ -295,6 +297,25 @@ export class TablePlay {
   bringBack(): void {
     if (!this.#world) return;
     for (const t of this.#things) if (t.fallen || !this.#world.isOnTable(t.body)) this.#putBack(t);
+    this.#wake();
+  }
+
+  /** Everything upright again and where it started, wherever it was thrown. Nothing is added or removed. */
+  resetObjects(): void {
+    const world = this.#world;
+    if (!world) return;
+    this.#letGo();
+    this.#clearPush();
+    // Things that started on top of others go back on top: each one only minds those already in place.
+    const placed: { area: Footprint; top: number }[] = [];
+    for (const t of this.#things) {
+      const [width, depth] = this.#sizeOf(t, UPRIGHT);
+      const area = footprintAt(t.home, [width, depth]);
+      const base = Math.max(0, ...placed.filter((p) => overlaps(p.area, area)).map((p) => p.top));
+      this.#putDown(t, UPRIGHT, t.home, base, 0.5);
+      t.fallen = false;
+      placed.push({ area, top: world.bounds(t.body).max[2] });
+    }
     this.#wake();
   }
 
@@ -569,11 +590,12 @@ export class TablePlay {
     }
     const body =
       what.kind === "model" ? world.addModel(data!.shape, mass!, { friction: this.#print.friction }) : world.addObject(what.kind);
-    const thing: Thing = { ...what, id: this.#nextId++, body, at: [0, 0], rotation: UPRIGHT, fallen: false };
+    const thing: Thing = { ...what, id: this.#nextId++, body, home: [0, 0], at: [0, 0], rotation: UPRIGHT, fallen: false };
     this.#things.push(thing);
     if (what.kind === "model") this.stage.addModel(thing.id, what.version!, data!.mesh);
     else this.stage.addObject(thing.id, what.kind);
     this.#putBack(thing);
+    thing.home = thing.at;
     return thing;
   }
 

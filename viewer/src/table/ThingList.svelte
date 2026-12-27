@@ -35,7 +35,7 @@
 
 <Section title="On the table">
   {#snippet aside()}
-    <button class="link" onclick={onstartover}>Start over</button>
+    <button class="link" title="Remove everything but one copy of the model" onclick={onstartover}>Clear table</button>
   {/snippet}
 
   {#if things.length > 0}

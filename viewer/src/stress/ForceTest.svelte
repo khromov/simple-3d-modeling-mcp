@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import type { FaceSelector, Load, Support } from "../../../src/lab/types.js";
+  import type { FaceSelector, Load, Side, Support } from "../../../src/lab/types.js";
   import { loadScale } from "../../../src/lab/colors.js";
   import PrintForm from "../components/PrintForm.svelte";
   import Section from "../components/Section.svelte";
@@ -15,8 +15,9 @@
   import Outcome from "./Outcome.svelte";
   import PickBar from "./PickBar.svelte";
   import AddSide from "./AddSide.svelte";
+  import AttachTo from "./AttachTo.svelte";
   import SupportRow from "./SupportRow.svelte";
-  import { amountText, bendSteps, defaultBend, directionOf, forceAlong, G, movementText, newtonsOf, niceBelow, roundPoint, sagFactor, type Unit } from "./places.js";
+  import { amountText, bendSteps, defaultBend, directionOf, forceAlong, G, movementText, newtonsOf, niceBelow, roomLabel, roundPoint, sagFactor, setupSentence, type Unit } from "./places.js";
   import type { Hit, PlaceKind, PlaceMark, StressScene } from "./stress-scene.js";
   import { StressTest } from "./stress-test.svelte.js";
 
@@ -77,7 +78,8 @@
     const marks: PlaceMark[] = [];
     setup?.supports.forEach(({ at, kind }, i) => {
       const region = test.region(at);
-      if (region) marks.push({ id: `hold-${i}`, kind: "hold", region, label: kind === "fixed" ? "Fixed" : "Resting" });
+      const wall = "side" in at ? at.side : undefined;
+      if (region) marks.push({ id: `hold-${i}`, kind: "hold", region, wall, label: wall ? roomLabel(wall) : kind === "fixed" ? "Attached" : "Touching" });
     });
     setup?.loads.forEach((load, i) => {
       const region = test.region(load.at);
@@ -131,10 +133,28 @@
     return { at, force: direction === "into" || direction === "out" ? [0, 0, -newtonsOf(last.force)] : last.force };
   }
 
+  /** Asked for with the checkbox; several places in the setup count as well, e.g. from the AI. */
+  let wantSeveral = $state(false);
+  const several = $derived(wantSeveral || (setup?.supports.length ?? 0) > 1);
+
   function add(kind: PlaceKind, at: FaceSelector) {
     if (!setup) return;
-    if (kind === "hold") test.change({ supports: [...setup.supports, { at, kind: "fixed" }] });
-    else test.change({ loads: [...setup.loads, newLoad(at)] });
+    if (kind === "load") return test.change({ loads: [...setup.loads, newLoad(at)] });
+    // A part that is moved to the wall no longer stands on the floor, unless the user says so.
+    test.change({ supports: [...(several ? setup.supports : []), { at, kind: "fixed" }] });
+  }
+
+  function attachTo(side: Side) {
+    if (!setup) return;
+    const same = ({ at }: Support) => "side" in at && at.side === side;
+    if (!setup.supports.some(same)) add("hold", { side });
+    else if (several && setup.supports.length > 1) test.change({ supports: setup.supports.filter((s) => !same(s)) });
+    setTool(null);
+  }
+
+  function setSeveral(on: boolean) {
+    wantSeveral = on;
+    if (!on && setup && setup.supports.length > 1) test.change({ supports: setup.supports.slice(0, 1) });
   }
 
   function pick(hit: Hit) {
@@ -203,7 +223,7 @@
     {/if}
     {#if tool}
       <p class="hint" role="status">
-        {tool === "hold" ? "Click the face that is held in place" : "Click the face that carries the load"}
+        {tool === "hold" ? "Click where the part is attached" : "Click where something presses or hangs on the part"}
         <span>Esc to stop</span>
       </p>
     {/if}
@@ -231,29 +251,40 @@
 </div>
 
 <Sidebar>
-  <Outcome {test} title={model.info.title} bind:moment />
+  <Outcome {test} title={model.info.title} sentence={setup ? setupSentence(setup, unit, (at) => test.region(at)) : ""} bind:showSetup bind:moment />
 
-  <Section title="Held">
-    {#snippet aside()}<AddSide what="held" onadd={(side) => add("hold", { side })} />{/snippet}
+  <Section title="Attached to">
     {#if setup}
-      <ul>
+      <AttachTo
+        supports={setup.supports}
+        {several}
+        picking={tool === "hold"}
+        onpick={attachTo}
+        onseveral={setSeveral}
+        onspot={() => setTool(tool === "hold" ? null : "hold")}
+        onpreview={(wall) => !tool && !shown && scene.setPreview(wall && { kind: "hold", wall })}
+      />
+      <ul class="below">
         {#each setup.supports as support, i (i)}
           <SupportRow {support} {test} onpoint={(on) => setPointed(on ? `hold-${i}` : null)} onchange={(next) => changePlace("hold", i, next)} />
         {:else}
-          <li class="none">Nothing holds the part yet. Choose “Hold here” and click a face.</li>
+          <li class="none">Nothing yet. Pick what the part stands, hangs or is screwed on.</li>
         {/each}
       </ul>
     {/if}
   </Section>
 
-  <Section title="Loads">
-    {#snippet aside()}<AddSide what="loaded" onadd={(side) => add("load", { side })} />{/snippet}
+  <Section title="Weight on it">
+    {#snippet aside()}<AddSide onadd={(side) => add("load", { side })} />{/snippet}
     {#if setup}
+      <button class="btn pick" aria-pressed={tool === "load"} onclick={() => setTool(tool === "load" ? null : "load")}>
+        {tool === "load" ? "Now click the model" : "Click where it presses or hangs"}
+      </button>
       <ul>
         {#each setup.loads as load, i (i)}
           <LoadRow {load} {test} {unit} onunit={setUnit} onpoint={(on) => setPointed(on ? `load-${i}` : null)} onchange={(next) => changePlace("load", i, next)} />
         {:else}
-          <li class="none">No load yet. Choose “Load here” and click a face.</li>
+          <li class="none">Nothing yet, for example a book on a shelf or a coat on a hook.</li>
         {/each}
       </ul>
       <label class="check">
@@ -343,6 +374,9 @@
   .spot span { display: block; color: var(--ink-soft); font: 500 11px var(--font-mono); }
 
   ul { display: flex; flex-direction: column; gap: 10px; list-style: none; }
+  .below { margin-top: 12px; }
+  .pick { width: 100%; margin-bottom: 12px; }
+  .pick[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
   .none { color: var(--ink-soft); font-size: 12px; }
   .check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; cursor: pointer; }
   .check input { width: 16px; height: 16px; accent-color: var(--ink); }

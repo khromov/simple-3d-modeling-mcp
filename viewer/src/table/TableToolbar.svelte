@@ -3,6 +3,7 @@
   import Gauge from "@lucide/svelte/icons/gauge";
   import Hand from "@lucide/svelte/icons/hand";
   import Move from "@lucide/svelte/icons/move";
+  import RotateCcw from "@lucide/svelte/icons/rotate-ccw";
   import Undo2 from "@lucide/svelte/icons/undo-2";
   import type { Tool } from "./play.js";
 
@@ -12,10 +13,11 @@
     fallen: number;
     ontool: (tool: Tool) => void;
     onbringback: () => void;
+    onresetobjects: () => void;
     onresetview: () => void;
   }
 
-  let { tool, fallen, ontool, onbringback, onresetview }: Props = $props();
+  let { tool, fallen, ontool, onbringback, onresetobjects, onresetview }: Props = $props();
 
   const ICON = { size: 18, strokeWidth: 2.25 };
   const TOOLS = [
@@ -32,14 +34,13 @@
     </button>
   {/each}
   <span class="divider" aria-hidden="true"></span>
-  <button
-    class="tool"
-    disabled={fallen === 0}
-    aria-label="Bring back what fell off"
-    title={fallen === 0 ? "Nothing has fallen off the table" : "Put what fell off back on the table"}
-    onclick={onbringback}
-  >
-    <Undo2 {...ICON} /><span>Bring back</span>{#if fallen > 0}<b>{fallen}</b>{/if}
+  {#if fallen > 0}
+    <button class="tool" aria-label="Bring back what fell off" title="Put only what fell off back on the table" onclick={onbringback}>
+      <Undo2 {...ICON} /><span>Bring back</span><b>{fallen}</b>
+    </button>
+  {/if}
+  <button class="tool" aria-label="Reset objects" title="Stand everything up again where it started" onclick={onresetobjects}>
+    <RotateCcw {...ICON} /><span>Reset objects</span>
   </button>
   <button class="tool" aria-label="Reset view" title="Back to the first view" onclick={onresetview}>
     <Focus {...ICON} /><span>Reset view</span>

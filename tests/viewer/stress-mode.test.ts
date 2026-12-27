@@ -5,7 +5,7 @@ import type { FaceRegion, FaceSelector, StressSetup, Vec3 } from "../../src/lab/
 import { decodeStressField } from "../../viewer/src/lib/stress-field.js";
 import { FaceFinder } from "../../viewer/src/stress/face-finder.js";
 import {
-  bendSteps, defaultBend, directionOf, forceAlong, momentText, movementText, niceBelow, placeName, selectorKey, toNewtons, toUnit,
+  bendSteps, defaultBend, directionOf, forceAlong, momentText, movementText, niceBelow, placeName, selectorKey, setupSentence, toNewtons, toUnit,
 } from "../../viewer/src/stress/places.js";
 import { SetupSync } from "../../viewer/src/stress/setup-sync.js";
 import { fakeResult } from "../helpers/stress.js";
@@ -169,6 +169,27 @@ describe("SetupSync", () => {
     sync.edit(at(25));
     saves[1].ok();
     expect(await sync.settled()).toBe(true);
+  });
+});
+
+describe("setupSentence", () => {
+  const top = region([0, 0, 1]);
+  const kg = (v: number): [number, number, number] => [0, 0, -9.81 * v];
+  const say = (setup: Partial<Parameters<typeof setupSentence>[0]>) => setupSentence({ supports: [], loads: [], ownWeight: true, ...setup }, "kg", () => top);
+
+  it("reads like a description of the room", () => {
+    expect(say({ supports: [{ at: { side: "left" }, kind: "fixed" }], loads: [{ at: { side: "right" }, force: kg(2) }] })).toBe(
+      "The part is fixed to the left wall, with 2 kg pushing down on its right side.",
+    );
+    expect(say({ supports: [{ at: { side: "bottom" }, kind: "resting" }] })).toBe("The part is standing on the floor, carrying only its own weight.");
+    expect(say({ supports: [{ at: { side: "left" }, kind: "fixed" }, { at: { side: "right" }, kind: "fixed" }], loads: [{ at: { point: [0, 0, 0], radius: 5 }, force: kg(1) }] })).toBe(
+      "The part is fixed to the left wall and fixed to the right wall, with 1 kg pushing down on a spot on the top face.",
+    );
+  });
+
+  it("says what is missing", () => {
+    expect(say({})).toBe("The part is not attached to anything yet.");
+    expect(say({ supports: [{ at: { side: "top" }, kind: "fixed" }], ownWeight: false })).toBe("The part is fixed to the ceiling. Nothing presses on it yet.");
   });
 });
 
