@@ -20,19 +20,16 @@ import type { Engine, EngineLog, Params, PreparedSource } from "./engine/types.j
 import { UserError } from "./errors.js";
 import { formatStats } from "./geometry/stats.js";
 import { write3mf, writeBinaryStl, writeObj, writeOff } from "./geometry/writers.js";
-import type { Mesh } from "./geometry/mesh.js";
-import { MATERIALS, resolveMaterial } from "./lab/materials.js";
+import { MATERIALS } from "./lab/materials.js";
 import { renderStressPng } from "./lab/picture.js";
 import { describePrint, describeResult, describeSetup, materialTable } from "./lab/report.js";
 import { loadSchema, printSchema, supportSchema } from "./lab/setup.js";
 import type { StressSetup, Vec3 } from "./lab/types.js";
-import { massProperties, voxelize } from "./lab/voxelize.js";
 import { ModelService, type Model } from "./model-service.js";
 import { bundledLibraries, bundledLibraryVersion, PACKAGE_NAME, PACKAGE_VERSION } from "./paths.js";
-import { loadRapier } from "./physics/rapier.js";
-import { describeDrop, describePush, describeStand, describeTip, weakestDirection } from "./physics/report.js";
-import { tableScene, testDrop, testPush, testStand, testTip, type PhysicsModel } from "./physics/tests.js";
-import { buildCollisionShape, type CollisionShape, type Pose, type Rapier } from "./physics/world.js";
+import { PhysicsService } from "./physics/physics-service.js";
+import type { TableTest } from "./physics/physics-worker.js";
+import { tableScene } from "./physics/tests.js";
 import { parseView, resolvePreset, VIEW_HELP, VIEW_NAMES, type PresetView } from "./rendering/camera.js";
 import { renderMultiView, renderTurntable, TurntableTooLargeError } from "./rendering/previews.js";
 import { renderMeshPng } from "./rendering/software-renderer.js";
@@ -233,8 +230,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
   const autoOpen = opts.autoOpenViewer ?? true;
   const engine = opts.engine;
   const models = new ModelService(engine);
-  /** Taking a mesh apart into convex pieces can take seconds; the cached mesh keeps its shape. */
-  const shapes = new WeakMap<Mesh, CollisionShape>();
+  const physics = new PhysicsService();
   let browserOpened = false;
 
   /** Wraps a handler: user errors and oversized payloads become isError results instead of protocol errors. */
@@ -259,7 +255,10 @@ export function createServer(opts: CreateServerOptions): AppServer {
   function record(model: Model, src: PreparedSource, title?: string, params?: Params): ModelVersion {
     const overrides = paramAssignments(params);
     const source = { code: src.code, file: src.path ? basename(src.path) : undefined, params: overrides.length ? overrides : undefined };
-    return viewer.pushModel({ mesh: model.mesh, stats: model.stats, is2D: model.is2D, title: title?.trim() || defaultTitle(src), key: model.key, source });
+    // Looking at or testing the same model again without a title must not rename it.
+    const latest = viewer.state.latest;
+    const known = latest?.key === model.key ? latest.title : defaultTitle(src);
+    return viewer.pushModel({ mesh: model.mesh, stats: model.stats, is2D: model.is2D, title: title?.trim() || known, key: model.key, source });
   }
 
   /** Starts the viewer, and opens it in the browser the first time. */
@@ -516,12 +515,6 @@ export function createServer(opts: CreateServerOptions): AppServer {
 
   // -- physics_test -----------------------------------------------------------
 
-  function collisionShape(R: Rapier, mesh: Mesh): CollisionShape {
-    let shape = shapes.get(mesh);
-    if (!shape) shapes.set(mesh, (shape = buildCollisionShape(R, mesh)));
-    return shape;
-  }
-
   server.tool(
     {
       name: "physics_test",
@@ -566,35 +559,21 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const print = { ...setup.print, ...args.print };
       if (args.print) viewer.lab.setSetup(version.version, { ...setup, print });
 
-      const R = await loadRapier();
-      const material = resolveMaterial(print);
-      const mass = massProperties(voxelize(model.mesh, print, { maxCells: 40_000 }), material, print);
-      const part: PhysicsModel = { shape: collisionShape(R, model.mesh), mass, friction: material.frictionOnWood };
       const rotation = args.rotation as Vec3 | undefined;
-
-      let pose: Pose;
-      let report: string;
-      if (args.test === "stand") {
-        const r = testStand(R, part, { rotation });
-        [pose, report] = [r.pose, describeStand(r)];
-      } else if (args.test === "tip") {
-        const r = testTip(R, part, { rotation, directions: args.directions });
-        [pose, report] = [weakestDirection(r)!.pose, describeTip(r)];
-      } else if (args.test === "push") {
-        const r = (args.directions ?? [0]).map((direction) => testPush(R, part, { rotation, direction, height: args.height_mm }));
-        [pose, report] = [r[0].pose, r.map(describePush).join("\n")];
-      } else {
-        const r = testDrop(R, part, { rotation, height: args.height_mm ?? 100 });
-        [pose, report] = [r.pose, describeDrop(r)];
-      }
+      const run: TableTest =
+        args.test === "stand" ? { test: "stand", rotation }
+        : args.test === "tip" ? { test: "tip", rotation, directions: args.directions }
+        : args.test === "push" ? { test: "push", rotation, directions: args.directions, height: args.height_mm }
+        : { test: "drop", rotation, height: args.height_mm ?? 100 };
+      const { report, pose, mass, friction, volumeRatio } = await physics.run(model.mesh, model.key, print, run);
 
       const lines = [
         report,
-        `Weight: ${(mass.mass * 1000).toFixed(1)} g · Centre of mass: [${mass.center.map((v) => Math.round(v * 10) / 10).join(", ")}] in model coordinates · Friction on wood: about ${material.frictionOnWood}\nPrint: ${describePrint(print)}`,
+        `Weight: ${(mass.mass * 1000).toFixed(1)} g · Centre of mass: [${mass.center.map((v) => Math.round(v * 10) / 10).join(", ")}] in model coordinates · Friction on wood: about ${friction}\nPrint: ${describePrint(print)}`,
       ];
-      if (part.shape.volumeRatio < 0.97) {
+      if (volumeRatio < 0.97) {
         lines.push("Note: walls this thin are partly missing from the simplified shape used for contacts, so treat the result as rough.");
-      } else if (part.shape.volumeRatio > 1.3) {
+      } else if (volumeRatio > 1.3) {
         lines.push("Note: some inner corners and narrow gaps are filled in the simplified shape used for contacts. That matters for things that go inside the part, less for how it stands.");
       }
       if (viewerUrl) lines.push(`Try it by hand (Table mode): ${viewerUrl}`);
@@ -844,6 +823,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
     viewer,
     async close() {
       await viewer.stop();
+      await physics.dispose();
       await engine.dispose();
     },
   };

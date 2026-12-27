@@ -289,7 +289,9 @@ const unit = (v: Vec3): Vec3 => v.map((x) => x / Math.hypot(...v)) as Vec3;
 /** Volume of the hull around some points, as Rapier sees it. */
 class HullMeter {
   private readonly world;
-  constructor(private readonly R: Rapier) {
+  private readonly R: Rapier;
+  constructor(R: Rapier) {
+    this.R = R;
     this.world = new R.World({ x: 0, y: 0, z: 0 });
   }
   volume(points: Float32Array): number {

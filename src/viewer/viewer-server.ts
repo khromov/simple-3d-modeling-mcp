@@ -376,7 +376,10 @@ export class ViewerServer {
     ws.on("error", () => this._clients.delete(ws));
     ws.send(JSON.stringify({ type: "model-history", versions: this.state.getHistory() }));
     const latest = this.state.latest;
-    if (latest) this.sendModel(ws, latest);
+    if (latest) {
+      this._selected = undefined; // a page that opens or reloads starts at the newest version
+      this.sendModel(ws, latest);
+    }
     ws.on("message", (data) => {
       try {
         const msg = JSON.parse(data.toString());
@@ -403,8 +406,10 @@ export class ViewerServer {
   pushModel(input: AddVersionInput): ModelVersion {
     const { entry, added } = this.state.addVersion(input);
     const msg = this.updateMessage(entry);
-    if (added) this._selected = undefined; // pages jump to the new version
-    if (added || input.title) this.broadcast(msg);
+    if (added || input.title) {
+      this._selected = undefined; // pages jump to this version
+      this.broadcast(msg);
+    }
     return entry;
   }
 

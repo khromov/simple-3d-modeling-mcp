@@ -92,6 +92,15 @@ describe("physics lab tools", () => {
     });
   });
 
+  it("keeps the name of a model that is tested without a title", async () => {
+    await call("render", { code: "cube([30, 30, 5]);", title: "Coaster", width: 64, height: 64 });
+    await call("physics_test", { code: "cube([30, 30, 5]);", test: "stand" });
+    await call("render_multiview", { code: "cube([30, 30, 5]);", width: 128, height: 128 });
+    expect(app.viewer.state.latest?.title).toBe("Coaster");
+    await call("physics_test", { code: "cube([30, 30, 5]);", test: "stand", title: "Coaster v2" });
+    expect(app.viewer.state.latest?.title).toBe("Coaster v2");
+  });
+
   describe("physics_test", () => {
     it("tells a stable part from one that falls over", async () => {
       const stable = await call("physics_test", { code: "cube([40, 40, 20]);", test: "stand" });

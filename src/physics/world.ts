@@ -90,7 +90,10 @@ export class TableWorld {
   private steps = 0;
   private disposed = false;
 
-  constructor(private readonly R: Rapier) {
+  private readonly R: Rapier;
+
+  constructor(R: Rapier) {
+    this.R = R;
     const world = new R.World({ x: 0, y: 0, z: -GRAVITY });
     this.world = world;
     world.lengthUnit = 1000;
@@ -376,15 +379,16 @@ export class Grab {
   private target: Vec3;
   private readonly maxForce: number;
   private held = true;
+  private readonly body: RAPIER.RigidBody;
+  private readonly inverseMass: number;
+  private readonly gravity: () => Vec3;
+  private readonly onRelease: () => void;
 
-  constructor(
-    private readonly body: RAPIER.RigidBody,
-    private readonly inverseMass: number,
-    point: Vec3,
-    opts: GrabOptions,
-    private readonly gravity: () => Vec3,
-    private readonly onRelease: () => void,
-  ) {
+  constructor(body: RAPIER.RigidBody, inverseMass: number, point: Vec3, opts: GrabOptions, gravity: () => Vec3, onRelease: () => void) {
+    this.body = body;
+    this.inverseMass = inverseMass;
+    this.gravity = gravity;
+    this.onRelease = onRelease;
     this.anchor = toLocal(readPose(body), point);
     this.target = [...point];
     this.maxForce = opts.maxForce ?? 40;
@@ -476,13 +480,14 @@ export class Push {
   private readonly rate: number;
   private readonly max: number;
   private lastStill = 0;
+  private readonly body: RAPIER.RigidBody;
+  private readonly watch: MotionWatch;
+  private readonly onEnd: () => void;
 
-  constructor(
-    private readonly body: RAPIER.RigidBody,
-    private readonly watch: MotionWatch,
-    opts: PushOptions,
-    private readonly onEnd: () => void,
-  ) {
+  constructor(body: RAPIER.RigidBody, watch: MotionWatch, opts: PushOptions, onEnd: () => void) {
+    this.body = body;
+    this.watch = watch;
+    this.onEnd = onEnd;
     const weight = (body.mass() * GRAVITY) / 1000;
     this.anchor = toLocal(readPose(body), opts.point);
     this.direction = unit(opts.direction);
@@ -532,7 +537,12 @@ export class MotionWatch {
   private readonly center: Vec3;
   private readonly height: number;
 
-  constructor(private readonly table: TableWorld, private readonly id: BodyId) {
+  private readonly table: TableWorld;
+  private readonly id: BodyId;
+
+  constructor(table: TableWorld, id: BodyId) {
+    this.table = table;
+    this.id = id;
     this.start = table.pose(id);
     this.center = table.centerOfMass(id);
     this.height = Math.abs(this.center[2]);

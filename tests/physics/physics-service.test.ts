@@ -1,0 +1,46 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { DEFAULT_PRINT } from "../../src/lab/materials.js";
+import { PhysicsService } from "../../src/physics/physics-service.js";
+import { box } from "../helpers/meshes.js";
+
+describe("PhysicsService", () => {
+  let service: PhysicsService;
+  afterEach(() => service.dispose());
+
+  it("answers tests in order and leaves the main thread free", async () => {
+    service = new PhysicsService();
+    const block = box([0, 0, 0], [40, 40, 20]);
+    // Timers only fire while nothing blocks this thread.
+    let gap = 0, last = performance.now();
+    const beat = setInterval(() => {
+      const now = performance.now();
+      gap = Math.max(gap, now - last);
+      last = now;
+    }, 5);
+    const [stand, tip] = await Promise.all([
+      service.run(block, "block", DEFAULT_PRINT, { test: "stand" }),
+      service.run(block, "block", DEFAULT_PRINT, { test: "tip" }),
+    ]);
+    clearInterval(beat);
+    expect(stand.report).toMatch(/^Stands on its own/);
+    expect(tip.report).toMatch(/^Slope of the table/);
+    expect(stand.mass.mass).toBeGreaterThan(0);
+    expect(gap).toBeLessThan(250);
+  });
+
+  it("stops a test that takes too long, and works again after that", async () => {
+    service = new PhysicsService({ timeoutMs: 1 });
+    const block = box([0, 0, 0], [40, 40, 20]);
+    await expect(service.run(block, "block", DEFAULT_PRINT, { test: "tip" })).rejects.toThrow(/took longer than/);
+    await expect(service.run(block, "block", DEFAULT_PRINT, { test: "tip" })).rejects.toThrow(/took longer than/);
+  });
+
+  it("refuses work after it was disposed, and ends what is running", async () => {
+    service = new PhysicsService();
+    const running = service.run(box([0, 0, 0], [40, 40, 20]), "block", DEFAULT_PRINT, { test: "tip" });
+    const ended = expect(running).rejects.toThrow(/disposed/);
+    await service.dispose();
+    await ended;
+    await expect(service.run(box([0, 0, 0], [1, 1, 1]), "b", DEFAULT_PRINT, { test: "stand" })).rejects.toThrow(/disposed/);
+  });
+});
