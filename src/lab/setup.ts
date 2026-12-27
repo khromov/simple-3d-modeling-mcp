@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { UserError } from "../errors.js";
 import { DEFAULT_PRINT } from "./materials.js";
-import type { StressSetup } from "./types.js";
+import type { PrintSettings, StressSetup } from "./types.js";
 
 const mm = z.number().min(-10_000).max(10_000);
 const vec3 = z.tuple([mm, mm, mm]);
@@ -57,6 +57,15 @@ export const setupSchema = z.object({
   temperature: z.number().min(-40).max(200),
   quality: z.enum(["fast", "normal", "fine"]),
 });
+
+/** Applies changed print settings. Naming another plastic drops the custom numbers of the old one, as in the viewer's form. */
+export function changePrint(current: PrintSettings, change: Partial<PrintSettings> = {}): PrintSettings {
+  const next = { ...current, ...change };
+  if (change.material && change.material !== "custom" && !change.custom) next.custom = undefined;
+  if (next.custom && Object.keys(next.custom).length === 0) next.custom = undefined;
+  if (next.custom === undefined) delete next.custom;
+  return next;
+}
 
 export function defaultSetup(): StressSetup {
   return {

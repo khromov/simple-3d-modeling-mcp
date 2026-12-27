@@ -47,6 +47,8 @@ export interface Material {
   strength: number;
   strengthAcross: number;
   glassTransition: number;
+  /** Stays partly stiff above its glass transition (nylon), instead of turning soft there. */
+  semicrystalline?: boolean;
   creep: Creep;
   /** Friction coefficient on a wooden table. */
   frictionOnWood: number;
@@ -175,6 +177,8 @@ export interface StressSummary {
   safetyElsewhere: Spot;
   /** What gives first at that spot. */
   weakestIn: "plastic" | "layer bond";
+  /** Set when it is so warm that the material data, measured at about 23 °C, says little about the part. */
+  tooWarm?: { temperature: number; softensAt: number; material: string; /** False for nylon, which only gets softer. */ losesShape: boolean };
   /** 0 h, 1 day, 1 week, 30 days, 1 year, 5 years. */
   sag: SagPoint[];
   /** g */

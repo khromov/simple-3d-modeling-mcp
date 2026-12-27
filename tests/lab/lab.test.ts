@@ -65,6 +65,14 @@ describe("Lab", () => {
     expect(lab.status(1).state).toBe("done");
   });
 
+  it("says that the setup changed when an edit ends a run", async () => {
+    const run = lab.run(model(1));
+    const { signal } = runner.runs[0];
+    lab.setSetup(1, { ...lab.setup(1), temperature: 30 });
+    await expect(run).rejects.toThrow();
+    expect((signal!.reason as Error).message).toMatch(/setup was changed in the viewer/);
+  });
+
   it("keeps the solver's explanation when a run fails", async () => {
     const run = lab.run(model(1));
     runner.runs[0].fail(new UserError("Nothing holds the part."));

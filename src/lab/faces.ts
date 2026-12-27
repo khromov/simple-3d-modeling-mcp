@@ -102,26 +102,27 @@ function selectBox(s: Surface, min: Vec3, max: Vec3): FaceRegion {
     if (min[axis] > max[axis]) throw new UserError(`The box is inside out on ${"XYZ"[axis]}: min ${min[axis]} is above max ${max[axis]}.`);
     planes.push({ n: axisVector(axis, 1), d: max[axis] + slack }, { n: axisVector(axis, -1), d: -min[axis] + slack });
   }
+  // A flat box on the bottom also shaves a line as thin as the slack off the side walls. Those lines carry next
+  // to no area, but as a resting support they would hold the part sideways, so they are left out.
+  const isLine = (poly: Polygon) => polygonArea(poly) < 10 * slack * length(extentOf(poly));
   const picked: Polygon[] = [];
+  let lines = 0;
   for (let t = 0; t < s.count; t++) {
     const cut = clip(s.corners(t), planes);
-    if (cut) picked.push(cut);
+    if (!cut) continue;
+    if (isLine(cut)) lines++;
+    else picked.push(cut);
+  }
+  if (picked.length === 0 && lines > 0) {
+    // E.g. the top moved from z = 5 to z = 8 since the box was drawn.
+    const b = computeStats(s.mesh);
+    throw new UserError(`The box ${fmt(min)} to ${fmt(max)} only touches an edge of the model, not a face. Did the model change? It now spans ${fmt(b.min)} to ${fmt(b.max)}.`);
   }
   if (picked.length === 0) {
     const b = computeStats(s.mesh);
     throw new UserError(`No surface inside the box ${fmt(min)} to ${fmt(max)}. The model spans ${fmt(b.min)} to ${fmt(b.max)}.`);
   }
-  const found = region(picked);
-  // A flat box left behind by a change of the model (the top moved from z = 5 to z = 8) only shaves a line off the side walls.
-  const extent = [0, 1, 2].map((k) => {
-    const values = found.positions.filter((_, i) => i % 3 === k);
-    return values.reduce((a, b) => Math.max(a, b)) - values.reduce((a, b) => Math.min(a, b));
-  });
-  if (found.area < 10 * slack * Math.hypot(...extent)) {
-    const b = computeStats(s.mesh);
-    throw new UserError(`The box ${fmt(min)} to ${fmt(max)} only touches an edge of the model, not a face. Did the model change? It now spans ${fmt(b.min)} to ${fmt(b.max)}.`);
-  }
-  return found;
+  return region(picked);
 }
 
 function selectPoint(s: Surface, point: Vec3, radius?: number): FaceRegion {
@@ -263,6 +264,17 @@ function region(polygons: Polygon[]): FaceRegion {
     center: [center[0] / area, center[1] / area, center[2] / area],
     normal: l > area * 1e-3 ? [normal[0] / l, normal[1] / l, normal[2] / l] : [0, 0, 0],
   };
+}
+
+function polygonArea(poly: Polygon): number {
+  let area = 0;
+  for (let i = 1; i + 1 < poly.length; i++) area += length(cross(sub(poly[i], poly[0]), sub(poly[i + 1], poly[0]))) / 2;
+  return area;
+}
+
+function extentOf(poly: Polygon): Vec3 {
+  const size = (k: 0 | 1 | 2) => Math.max(...poly.map((p) => p[k])) - Math.min(...poly.map((p) => p[k]));
+  return [size(0), size(1), size(2)];
 }
 
 /** Distance from a point to a triangle (Ericson, Real-Time Collision Detection, 5.1.5). */

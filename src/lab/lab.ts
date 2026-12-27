@@ -5,6 +5,7 @@
 
 import { UserError } from "../errors.js";
 import type { Mesh } from "../geometry/mesh.js";
+import { resolveFaces } from "./faces.js";
 import { defaultSetup } from "./setup.js";
 import type { StressResult, StressSetup, StressStatus } from "./types.js";
 
@@ -66,7 +67,7 @@ export class Lab {
     if (!changed) return;
     this.onMessage({ type: "stress-setup", version, setup });
     // The old result no longer belongs to what is on screen.
-    entry.abort?.abort();
+    entry.abort?.abort(new UserError("The setup was changed in the viewer while the test was running. Read it with stress_setup, then run the test again."));
     entry.abort = undefined;
     entry.result = undefined;
     if (entry.status.state !== "idle") this.setStatus(version, { state: "idle" });
@@ -80,13 +81,19 @@ export class Lab {
     return this.entries.get(version)?.result;
   }
 
+  /** Throws a UserError when a setup cannot belong to this model: a 2D design, or places that are not on it. */
+  check(model: LabModel, setup: StressSetup): void {
+    if (model.is2D) throw new UserError("This is a 2D design. linear_extrude() it to test it as a printed part.");
+    for (const { at } of [...setup.supports, ...setup.loads]) resolveFaces(model.mesh, at);
+  }
+
   /** Runs the stored setup of a version. Progress and the outcome also go to connected pages. */
   async run(model: LabModel): Promise<StressResult> {
     if (model.is2D) throw new UserError("This is a 2D design. linear_extrude() it to test it as a printed part.");
     const { version } = model;
     const setup = this.setup(version);
     const entry = this.entry(version);
-    entry.abort?.abort();
+    entry.abort?.abort(new UserError("The force test was replaced by a newer one."));
     const abort = new AbortController();
     entry.abort = abort;
     entry.result = undefined;

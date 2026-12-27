@@ -23,7 +23,7 @@ function describeForce(force: Vec3): string {
 
 export function describePrint(print: PrintSettings): string {
   const material = resolveMaterial(print);
-  return `${material.name}${print.custom ? " with custom values" : ""}, ${print.walls} walls, ${print.topBottomLayers} top/bottom layers, ${print.infill}% infill, printed with ${print.up.toUpperCase()} up`;
+  return `${material.name}${Object.keys(print.custom ?? {}).length > 0 ? " with custom values" : ""}, ${print.walls} walls, ${print.topBottomLayers} top/bottom layers, ${print.infill}% infill, printed with ${print.up.toUpperCase()} up`;
 }
 
 /** What a selector caught, so that a place that slipped after a change of the model is noticed. */
@@ -67,15 +67,24 @@ export const SMALL_PRINT =
 export interface Verdict {
   /** One or two words, for a headline. */
   word: string;
-  /** bad = does not hold the load, so what happens over the years is moot. */
   level: "bad" | "warn" | "good";
   text: string;
+  /** Why there is no sag forecast, when there is none. */
+  noForecast?: string;
 }
 
 /** What a result means in plain words. `where` replaces the coordinates, e.g. when the spot is marked in a picture. */
 export function verdict(summary: StressSummary, where = `at ${list(summary.safetyFactor.at)}`): Verdict {
   const s = summary.safetyFactor.value;
   const rest = summary.safetyElsewhere.value;
+  if (summary.tooWarm) {
+    const { temperature, softensAt, material, losesShape } = summary.tooWarm;
+    const noForecast = `the creep data does not cover ${temperature} °C.`;
+    if (!losesShape) {
+      return { word: "Too warm to judge", level: "warn", text: `At ${temperature} °C ${material} is softer than at room temperature, by an amount that is not known here. The numbers below are for room temperature.`, noForecast };
+    }
+    return { word: "Too hot", level: "bad", text: `${material} turns soft near ${softensAt} °C, so at ${temperature} °C the part cannot be relied on to keep its shape. The numbers below are for room temperature.`, noForecast };
+  }
   // One spot whose number depends on the grid should not condemn a part that is otherwise fine.
   if (summary.peakAt !== "open surface" && s < 4 && rest >= 1.5 * s && rest >= 1) {
     const [spot, fix] =
@@ -89,7 +98,7 @@ export function verdict(summary: StressSummary, where = `at ${list(summary.safet
     };
   }
   const first = `${summary.weakestIn === "layer bond" ? "the layers would come apart" : "the plastic would give"} first ${where}.`;
-  if (s < 1) return { word: "Breaks", level: "bad", text: `The load is ${(1 / s).toFixed(1)}× what the part can take; ${first}` };
+  if (s < 1) return { word: "Breaks", level: "bad", text: `The load is ${(1 / s).toFixed(1)}× what the part can take; ${first}`, noForecast: "the part does not hold the load in the first place." };
   if (s < 2) return { word: "Risky", level: "warn", text: `Holds only ${s.toFixed(1)}× this load, and printed parts vary more than that; ${first}` };
   if (s < 4) return { word: "Probably fine", level: "good", text: `Holds about ${s.toFixed(1)}× this load. Aim for 4× for something that carries weight for years or could hurt someone; ${first}` };
   return { word: "Strong enough", level: "good", text: `Holds about ${times(s)} this load; ${first}` };
@@ -98,15 +107,14 @@ export function verdict(summary: StressSummary, where = `at ${list(summary.safet
 export function describeResult(setup: StressSetup, summary: StressSummary, exaggeration: number, mesh?: Mesh): string {
   const { maxStress, maxDeflection, sag, grid } = summary;
   const material = resolveMaterial(setup.print);
-  const { word, level, text } = verdict(summary);
+  const { word, text, noForecast } = verdict(summary);
   const parts = [
     `${word}: ${text}`,
     [
       `Highest stress: ${maxStress.value.toPrecision(3)} MPa at ${list(maxStress.at)} (${material.name}: ${material.strength} MPa along the layers, ${material.strengthAcross} MPa across them)`,
       `Bends: ${movement(maxDeflection.value)} mm at ${list(maxDeflection.at)}`,
-      // A part that breaks right away has no future to forecast.
-      level === "bad"
-        ? "Sag over time: not given, because the part does not hold the load in the first place."
+      noForecast
+        ? `Sag over time: not given, because ${noForecast}`
         : `Sag if the load stays on: ${sag.filter((p) => p.hours > 0).map((p) => `${movement(p.deflection)} mm ${duration(p.hours)}`).join(", ")}`,
       `Printed weight: ${summary.weight.toFixed(1)} g`,
     ].join("\n"),

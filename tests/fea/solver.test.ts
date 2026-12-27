@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { solveModel } from "../../src/fea/solver.js";
+import { resolveFaces } from "../../src/lab/faces.js";
 import type { StressResult, Vec3 } from "../../src/lab/types.js";
 import { box, merge } from "../helpers/meshes.js";
 import { E, G, ISOTROPIC, mapMesh, model, patch, plateWithHole, SOLID, turnY, valueAt } from "./fixtures.js";
@@ -271,6 +272,31 @@ describe("setups that need attention", () => {
     expect(r.summary.grid.cellSize[0]).toBeGreaterThan(2);
     expect(balance(r)).toBeLessThan(1e-3);
     expect(error("moment from a small patch", valueAt(r.field, r.field.stress, [15, 10, 0]), (10 * (at + 0.5 - 15) * 6) / (20 * 100))).toBeLessThan(0.03);
+  });
+
+  it("does not let flat resting boxes hold the part sideways", () => {
+    const shelf = box([0, 0, 0], [100, 40, 6]);
+    const strip = (from: number, to: number) => ({ kind: "resting" as const, region: resolveFaces(shelf, { box: { min: [from, 0, 0], max: [to, 40, 0] } }) });
+    const { warnings } = solveModel(shelf, model({
+      maxCells: 2000,
+      supports: [strip(0, 10), strip(90, 100)],
+      loads: [
+        { region: resolveFaces(shelf, { side: "top" }), force: [0, 0, -5] },
+        { region: resolveFaces(shelf, { side: "left" }), force: [10, 0, 0] },
+      ],
+    })).summary;
+    expect(warnings.join("\n")).toMatch(/it would slide/);
+  });
+
+  it("warns when the skins of a sparse print are thinner than the cells", () => {
+    const run = (infill: number, maxCells: number) => solveModel(box([0, 0, 0], [80, 40, 6]), model({
+      maxCells, print: { ...SOLID, infill }, infillStiffness: infill / 100,
+      supports: [{ kind: "fixed", region: patch([0, 0, 0], [0, 0, 6], [0, 40, 0]) }],
+      loads: [{ region: patch([80, 0, 0], [0, 40, 0], [0, 0, 6]), force: [0, 0, -5] }],
+    })).summary.warnings.join("\n");
+    expect(run(15, 1500)).toMatch(/too flexible/);
+    expect(run(100, 1500)).not.toMatch(/too flexible/);
+    expect(run(15, 12_000)).not.toMatch(/too flexible/);
   });
 
   it("warns about heat, high stress and large movement", () => {

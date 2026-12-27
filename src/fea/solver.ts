@@ -558,13 +558,25 @@ export function solveModel(mesh: Mesh, model: StressModel, opts: { onProgress?: 
       `Some walls (from ${voxels.thinnest.toFixed(1)} mm) are only a few cells thick (cells are ${Math.max(...voxels.h).toFixed(1)} mm). The stress in them can read 10 to 25% low, so leave some margin or use a higher quality setting.`,
     );
   }
+  if (print.infill < 100) {
+    // A skin thinner than its cell counts as spread over the whole cell, which moves it toward the middle of the part.
+    const up = "xyz".indexOf(print.up);
+    const skin = print.topBottomLayers * print.layerHeight, wall = print.walls * print.lineWidth;
+    const across = Math.max(...voxels.h.filter((_, k) => k !== up));
+    if ((skin > 0 && voxels.h[up] > 1.5 * skin) || across > 1.5 * wall) {
+      warnings.push(
+        `The cells (${Math.max(...voxels.h).toFixed(1)} mm) are thicker than the solid outside of the print (${Math.min(skin || Infinity, wall).toFixed(1)} mm). Wide, flat parts can come out up to 40% too flexible like this. Use a higher quality setting before comparing designs.`,
+      );
+    }
+  }
   const creep = material.creep;
   if (maxStress.value > creep.linearLimit * material.strength) {
     warnings.push(
       `The peak stress is over ${Math.round(creep.linearLimit * 100)}% of the strength of ${material.name}. At that level it sags faster over time than shown here and can break after weeks or months under constant load.`,
     );
   }
-  if (model.temperature > material.glassTransition - 15) {
+  const tooWarm = model.temperature > material.glassTransition - 15;
+  if (tooWarm) {
     warnings.push(`${model.temperature} °C is close to or above the temperature where ${material.name} softens (${material.glassTransition} °C). Expect it to be far weaker and to sag far more than shown.`);
   } else if (model.temperature > creep.temperature + 8) {
     warnings.push(`The sag figures come from tests at ${creep.temperature} °C. At ${model.temperature} °C ${material.name} sags faster.`);
@@ -587,6 +599,7 @@ export function solveModel(mesh: Mesh, model: StressModel, opts: { onProgress?: 
       peakAt,
       safetyElsewhere: safety(elsewhere < 0 ? peakUse : elsewhere),
       weakestIn: byLayerBond ? "layer bond" : "plastic",
+      ...(tooWarm && { tooWarm: { temperature: model.temperature, softensAt: material.glassTransition, material: material.name, losesShape: !material.semicrystalline } }),
       sag,
       weight: weight * 1000,
       applied,

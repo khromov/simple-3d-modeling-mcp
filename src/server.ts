@@ -23,7 +23,7 @@ import { write3mf, writeBinaryStl, writeObj, writeOff } from "./geometry/writers
 import { MATERIALS } from "./lab/materials.js";
 import { renderStressPng } from "./lab/picture.js";
 import { describePrint, describeResult, describeSetup, materialTable } from "./lab/report.js";
-import { loadSchema, printSchema, supportSchema } from "./lab/setup.js";
+import { changePrint, loadSchema, printSchema, supportSchema } from "./lab/setup.js";
 import type { StressSetup, Vec3 } from "./lab/types.js";
 import { ModelService, type Model } from "./model-service.js";
 import { bundledLibraries, bundledLibraryVersion, PACKAGE_NAME, PACKAGE_VERSION } from "./paths.js";
@@ -556,7 +556,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const version = record(model, src, args.title, args.params);
       const viewerUrl = await startViewer();
       const setup = viewer.lab.setup(version.version);
-      const print = { ...setup.print, ...args.print };
+      const print = changePrint(setup.print, args.print);
       if (args.print) viewer.lab.setSetup(version.version, { ...setup, print });
 
       const rotation = args.rotation as Vec3 | undefined;
@@ -618,7 +618,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
 
       const current = viewer.lab.setup(version.version);
       const setup: StressSetup = {
-        print: { ...current.print, ...args.print },
+        print: changePrint(current.print, args.print),
         supports: args.supports ?? current.supports,
         loads: args.loads ?? current.loads,
         ownWeight: args.ownWeight ?? current.ownWeight,
@@ -626,6 +626,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
         quality: args.quality ?? current.quality,
       };
       if (setup.loads.length === 0 && !setup.ownWeight) throw new UserError("There is nothing to test: add a load, or set ownWeight to true.");
+      viewer.lab.check(version, setup); // before it replaces what the user set up
       viewer.lab.setSetup(version.version, setup);
       viewer.lab.show("stress");
 

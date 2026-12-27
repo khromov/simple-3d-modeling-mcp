@@ -45,6 +45,11 @@ function workerUrl(): URL {
   return existsSync(fileURLToPath(js)) ? js : new URL("./stress-worker.ts", import.meta.url);
 }
 
+/** The reason given to abort(), when it is meant for the user. */
+function cancelled(signal: AbortSignal): Error {
+  return signal.reason instanceof UserError ? signal.reason : new UserError("The force test was cancelled.");
+}
+
 export class StressService {
   private readonly timeoutMs: number;
   private readonly cache = new Map<string, StressResult>();
@@ -61,13 +66,13 @@ export class StressService {
   async run(mesh: Mesh, setup: StressSetup, opts: StressRunOptions = {}): Promise<StressResult> {
     const { key, onProgress, signal } = opts;
     if (this.disposed) throw new Error("Stress service disposed");
-    if (signal?.aborted) throw new UserError("The force test was cancelled.");
+    if (signal?.aborted) throw cancelled(signal);
     const cacheKey = key === undefined ? undefined : `${key}\0${JSON.stringify(setup)}`;
     const cached = this.cached(cacheKey);
     if (cached) return cached;
     const model = stressModel(mesh, setup); // problems with the selection surface right away
     return new Promise<StressResult>((resolve, reject) => {
-      const cancel = () => this.cancel(task, new UserError("The force test was cancelled."));
+      const cancel = () => this.cancel(task, cancelled(signal!));
       const done = <T>(fn: (value: T) => void) => (value: T) => {
         signal?.removeEventListener("abort", cancel);
         fn(value);

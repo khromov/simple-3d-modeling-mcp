@@ -250,6 +250,7 @@ export const MATERIALS: Record<MaterialId, Material> = {
   pa: {
     id: "pa",
     name: "Nylon (moist)",
+    semicrystalline: true,
     density: 1.12,
     modulus: 724,
     modulusAcross: 660,

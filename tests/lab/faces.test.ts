@@ -92,9 +92,11 @@ describe("resolveFaces", () => {
 
   it("cuts faces to a box: the last 10 mm of a shelf", () => {
     const r = resolveFaces(plate, { box: { min: [90, 0, 5], max: [100, 40, 5] } });
-    expect(r.area).toBeGreaterThan(399.9);
-    expect(r.area).toBeLessThan(400.5); // slivers of the side walls inside the rounding slack
-    close([r.center[0], r.center[1], 5], [95, 20, 5]);
+    expect(r.area).toBeCloseTo(400, 1);
+    expect(r.center[0]).toBeCloseTo(95, 2);
+    expect(r.center[1]).toBeCloseTo(20, 2);
+    // Not even a sliver of the side walls: as a resting support it would hold the part sideways.
+    expect(r.positions.filter((_, i) => i % 3 === 2).every((z) => z === 5)).toBe(true);
   });
 
   it("refuses a box that lost its face when the model grew", () => {

@@ -51,14 +51,13 @@
       <p>{verdict.text}</p>
     </div>
     <dl>
-      <div><dt>Holds</dt><dd>{factor >= 100 ? "100×+" : `${factor.toFixed(1)}×`}<small>this load</small></dd></div>
+      <div><dt>{summary.tooWarm ? "Would hold cool" : "Holds"}</dt><dd>{factor >= 100 ? "100×+" : `${factor.toFixed(1)}×`}<small>this load</small></dd></div>
       <div><dt>Bends</dt><dd>{movementText(summary.maxDeflection.value)}</dd></div>
       <div><dt>Highest stress</dt><dd>{summary.maxStress.value.toPrecision(3)} MPa</dd></div>
       <div><dt>Printed weight</dt><dd>{summary.weight.toFixed(1)} g</dd></div>
     </dl>
-    {#if verdict.level === "bad"}
-      <!-- As in the report: a part that breaks right away has no future to forecast. -->
-      <p class="how">Sag over time is not shown, because the part does not hold the load in the first place.</p>
+    {#if verdict.noForecast}
+      <p class="how">Sag over time is not shown, because {verdict.noForecast}</p>
     {:else}
       <SagChart sag={summary.sag} bind:moment />
     {/if}

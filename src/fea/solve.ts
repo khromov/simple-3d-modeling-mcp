@@ -7,8 +7,9 @@ import type { StressResult, StressSetup } from "../lab/types.js";
 import { solveModel, type StressModel } from "./solver.js";
 
 /**
- * Cells per quality level. Bending is accurate with far fewer (a wall needs one or
- * two cells); more cells mainly sharpen the stress around holes and corners.
+ * Cells per quality level. For solid parts, bending is accurate with far fewer (a wall
+ * needs one or two cells); more cells mainly sharpen the stress around holes and corners.
+ * Large flat parts with sparse infill need more: their thin skins carry the bending.
  */
 export const QUALITY_CELLS: Record<StressSetup["quality"], number> = { fast: 25_000, normal: 100_000, fine: 400_000 };
 
