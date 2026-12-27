@@ -52,6 +52,9 @@
     friction: (materials.find((m) => m.id === settings.material) ?? materials[0])?.frictionOnWood ?? 0.3,
   });
 
+  /** The version `setup` belongs to. */
+  let setupOf = 0;
+
   let latest = 0;
   async function follow({ info, mesh, objects }: Props["model"]) {
     const request = ++latest;
@@ -60,6 +63,7 @@
       if (request !== latest) return;
       materials = known;
       setup = stored;
+      setupOf = info.version;
       failure = null;
       await play.follow({ version: info.version, title: info.title, mesh, objects, revision: info.objectsRevision }, printOf(stored.print));
     } catch (e) {
@@ -76,7 +80,8 @@
     const message = connection.stressSetup;
     if (!message || message.version !== model.info.version) return;
     untrack(() => {
-      if (!setup) return;
+      // While another version is being loaded, the message can be older than what is on its way.
+      if (!setup || setupOf !== message.version) return;
       const changed = JSON.stringify(setup.print) !== JSON.stringify(message.setup.print);
       setup = message.setup;
       if (changed) void play.setPrint(printOf(message.setup.print));
@@ -85,12 +90,16 @@
 
   async function changePrint(print: PrintSettings) {
     if (!setup) return;
-    setup = { ...setup, print };
+    const before = setup, version = setupOf;
+    const edited = (setup = { ...setup, print });
     void play.setPrint(printOf(print));
     try {
-      await putSetup(model.info.version, setup);
+      await putSetup(version, edited);
       failure = null;
     } catch (e) {
+      if (setup !== edited) return; // changed again since, or another version is shown
+      setup = before;
+      void play.setPrint(printOf(before.print));
       failure = `The print settings could not be saved. ${e instanceof Error ? e.message : ""}`;
     }
   }

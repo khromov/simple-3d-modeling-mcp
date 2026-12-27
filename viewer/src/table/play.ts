@@ -23,7 +23,7 @@ import {
   type Push,
   type Quat,
 } from "../../../src/physics/world.js";
-import { getMass } from "../lib/api.js";
+import { getMass, getObjectMass } from "../lib/api.js";
 import { decodeViewerMesh, type ViewerMesh } from "../lib/mesh.js";
 import { mergeViewerMeshes, type ShownObject } from "../lib/objects.js";
 import { dragTarget, type DragStart, type DragStyle } from "./drag.js";
@@ -155,6 +155,8 @@ export class TablePlay {
   #current: { version: number; title: string; revision: number } | null = null;
   /** Objects shown with the model that are not held by it. */
   #loose: { name: string; data: VersionData; mass: MassProperties }[] = [];
+  /** Objects whose weight follows the print settings: their number on the server and where the weight goes. */
+  #printed: { index: number; put: (mass: MassProperties) => void }[] = [];
   #hold: Hold | null = null;
   #push: PushInfo | null = null;
   /** The arrow of a finished push stays a moment. */
@@ -220,6 +222,14 @@ export class TablePlay {
       ]);
       const mass = await this.#massNow(version);
       if (this.#closed || turn !== this.#followTurn) return;
+      this.#printTurn++; // an older change of the settings must not undo these
+      if (changed) {
+        let h = 0, l = 0;
+        this.#printed = objects.flatMap((o, index) => {
+          const target = o.held ? data.held[h++] : loose[l++];
+          return o.printed ? [{ index, put: (m: MassProperties) => void (target.mass = m) }] : [];
+        });
+      }
       const old = this.#things.filter((t) => t.version !== undefined && t.version === this.#current?.version);
       this.#current = { version, title, revision };
       this.#ratios.set(version, { name: `v${version}`, ratio: data.shape.volumeRatio });
@@ -247,6 +257,8 @@ export class TablePlay {
       }
       this.#wake();
       this.#lookAt(this.#things.find((t) => t.version === version));
+      // The settings changed while the shapes were being built: weigh the objects again too.
+      if (this.#print !== print && this.#printed.length > 0) void this.setPrint(this.#print!);
     });
   }
 
@@ -269,9 +281,14 @@ export class TablePlay {
           }
         }),
       );
+      const current = this.#current?.version;
+      const weighed = current === undefined ? [] : await Promise.all(this.#printed.map(async ({ index, put }) => ({ put, mass: await getObjectMass(current, index, print.settings) })));
       if (this.#closed || turn !== this.#printTurn) return;
+      for (const { put, mass } of weighed) put(mass);
       for (const t of this.#things) {
-        const l = t.version === undefined ? undefined : loaded.get(t.version);
+        const loose = t.kind === "object" ? this.#loose.find((o) => o.data === t.data) : undefined;
+        if (loose) loaded.set(-t.id, { data: loose.data, mass: loose.mass });
+        const l = loose ? loaded.get(-t.id) : t.version === undefined ? undefined : loaded.get(t.version);
         if (!l) continue;
         const pose = world.pose(t.body), { linear, angular } = world.velocity(t.body);
         this.#rebody(t, l.data, l.mass);
@@ -740,7 +757,7 @@ export class TablePlay {
       data = (async () => {
         const mesh = shown?.mesh ?? (await fetchMesh(version)), held = shown?.held ?? [];
         const shapes = await Promise.all([mesh, ...held.map((o) => o.mesh)].map((m) => this.#shapes.build(m.positions)));
-        return { key: shown?.key ?? `${version}`, mesh: mergeViewerMeshes([mesh, ...held.map((o) => o.mesh)]), shape: combineShapes(shapes), held };
+        return { key: shown?.key ?? `${version}`, mesh: mergeViewerMeshes([mesh, ...held.map((o) => o.mesh)]), shape: combineShapes(shapes), held: held.map(({ name, mass }) => ({ name, mass })) };
       })();
       this.#versions.set(version, data);
       data.catch(() => this.#versions.delete(version)); // the next try starts fresh

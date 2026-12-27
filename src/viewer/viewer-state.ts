@@ -67,6 +67,8 @@ export class ViewerState {
   addVersion(input: AddVersionInput): { entry: ModelVersion; added: boolean } {
     const latest = this.latest;
     if (latest && input.key && latest.key === input.key) {
+      // Objects can have been added while the user looked at an older version.
+      if (latest.objectsRevision !== this._objectsRevision && !latest.is2D) this.takeObjects(latest);
       if (input.title && input.title !== latest.title) latest.title = input.title;
       return { entry: latest, added: false };
     }
@@ -79,13 +81,19 @@ export class ViewerState {
       is2D: input.is2D ?? false,
       key: input.key,
       source: input.source,
-      // The fit has to be checked again for each version.
-      objects: input.is2D ? [] : this._objects.map((o) => ({ ...o, overlap: undefined })),
+      objects: [],
       objectsRevision: this._objectsRevision,
     };
+    if (!entry.is2D) this.takeObjects(entry);
     this._versions.push(entry);
     while (this._versions.length > this._maxVersions) this._versions.shift();
     return { entry, added: true };
+  }
+
+  /** Shows the current objects with a version. The fit has to be checked again for each one. */
+  private takeObjects(entry: ModelVersion): void {
+    entry.objects = this._objects.map((o) => ({ ...o, overlap: undefined }));
+    entry.objectsRevision = this._objectsRevision;
   }
 
   /** Replaces the objects shown with a version, and with the ones to come. */

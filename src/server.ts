@@ -22,7 +22,7 @@ import { DEFAULT_FACE_COLOR, isDefaultColor, mergeMeshes, type Mesh } from "./ge
 import { computeStats, fmtMm, formatStats } from "./geometry/stats.js";
 import { write3mf, writeBinaryStl, writeObj, writeOff } from "./geometry/writers.js";
 import { MATERIALS } from "./lab/materials.js";
-import { collides, mainColor, OBJECT_COLORS, objectMass, overlapVolume, placeMesh, type PlacedObject } from "./lab/objects.js";
+import { collides, mainColor, massOf, OBJECT_COLORS, objectMass, overlapVolume, placeMesh, type PlacedObject } from "./lab/objects.js";
 import { renderStressPng } from "./lab/picture.js";
 import { describePrint, describeResult, describeSetup, materialTable } from "./lab/report.js";
 import { changePrint, loadSchema, printSchema, supportSchema } from "./lab/setup.js";
@@ -306,11 +306,11 @@ export function createServer(opts: CreateServerOptions): AppServer {
         if (o.overlap === undefined) o.overlap = await overlapVolume(engine, version.mesh, o.mesh);
         const fit =
           o.overlap === null ? "could not check whether it fits (is its shape closed?)"
-          : collides(o.overlap, o.mesh) ? `DOES NOT FIT: cuts ${o.overlap >= 1000 ? `${(o.overlap / 1000).toFixed(2)} cm³` : `${o.overlap.toFixed(1)} mm³`} into the model`
+          : collides(o.overlap, version.mesh, o.mesh) ? `DOES NOT FIT: cuts ${o.overlap >= 1000 ? `${(o.overlap / 1000).toFixed(2)} cm³` : `${o.overlap.toFixed(1)} mm³`} into the model`
           : "fits: does not cut into the model";
         const { min, max } = computeStats(o.mesh);
         const range = ["X", "Y", "Z"].map((axis, k) => `${axis} ${fmtMm(min[k])} … ${fmtMm(max[k])}`).join(" · ");
-        return `- ${o.name}: ${range} · ${(o.mass.mass * 1000).toFixed(0)} g · ${o.held ? "moves with the model" : "loose"} · ${fit}`;
+        return `- ${o.name}: ${range} · ${(massOf(o, viewer.lab.setup(version.version).print).mass * 1000).toFixed(0)} g · ${o.held ? "moves with the model" : "loose"} · ${fit}`;
       }),
     );
     return lines.join("\n");
@@ -600,6 +600,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
           key: `${outcome.model.key}@${JSON.stringify([position, rotation])}`,
           color: mainColor(mesh), mesh,
           mass: objectMass(mesh, viewer.lab.setup(version.version).print, o.weight_g),
+          grams: o.weight_g,
           held: o.moves_with_model ?? true,
         });
       }
@@ -669,7 +670,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
         : { test: "drop", rotation, height: args.height_mm ?? 100 };
       const { report, pose, mass, friction, volumeRatio } = await physics.run(
         model.mesh, model.key, print, run,
-        held.map(({ key, mesh, mass }) => ({ key, mesh, mass })),
+        held.map((o) => ({ key: o.key, mesh: o.mesh, mass: massOf(o, print) })),
       );
 
       const lines = [

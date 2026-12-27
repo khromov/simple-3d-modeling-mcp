@@ -19,7 +19,7 @@ import { WebSocketServer, type WebSocket } from "ws";
 import { StressService } from "../fea/stress-service.js";
 import { isDefaultColor } from "../geometry/mesh.js";
 import { Lab } from "../lab/lab.js";
-import type { PlacedObject } from "../lab/objects.js";
+import { massOf, type PlacedObject } from "../lab/objects.js";
 import { VIEWER_UI_DIR } from "../paths.js";
 import { write3mf, writeBinaryStl } from "../geometry/writers.js";
 import { handleLab } from "./lab-routes.js";
@@ -370,7 +370,7 @@ export class ViewerServer {
       timestamp: model.timestamp,
       is2D: model.is2D,
       stats: model.stats,
-      objects: model.objects.map(({ name, color, held, mass }) => ({ name, color, held, mass })),
+      objects: model.objects.map((o) => ({ name: o.name, color: o.color, held: o.held, printed: o.grams === undefined, mass: massOf(o, this.lab.setup(model.version).print) })),
       objectsRevision: model.objectsRevision,
     });
   }
@@ -410,6 +410,8 @@ export class ViewerServer {
   /** A model and the state of its force test, for a page that just opened or switched versions. */
   private sendModel(ws: WebSocket, model: ModelVersion): void {
     ws.send(this.updateMessage(model));
+    // A page that lost its connection missed what the AI changed meanwhile.
+    ws.send(JSON.stringify({ type: "stress-setup", version: model.version, setup: this.lab.setup(model.version) }));
     ws.send(JSON.stringify({ type: "stress-status", version: model.version, status: this.lab.status(model.version) }));
   }
 

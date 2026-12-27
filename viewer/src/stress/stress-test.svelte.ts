@@ -45,6 +45,8 @@ export class StressTest {
   /** What the server last said about this version. */
   readonly #last = $derived.by(() => this.#connection.stressStatuses.get(this.version));
 
+  readonly #hasSetup = $derived(this.setup !== null);
+
   readonly status = $derived.by<StressStatus>(() => {
     if (this.#starting) return { state: "running", progress: 0 };
     return this.#last && this.#last !== this.#outdated ? this.#last : IDLE;
@@ -84,7 +86,7 @@ export class StressTest {
     // The status names a result; its field is fetched separately.
     $effect(() => {
       const status = this.#last;
-      if (status?.state !== "done") return;
+      if (status?.state !== "done" || !this.#hasSetup) return; // again once the setup is here
       void this.#sync
         .settled()
         .then(() => getStressField(version))
@@ -94,14 +96,20 @@ export class StressTest {
           if (this.result) onresult(this.result);
         })
         .catch(() => {
-          // Dropped by the server since: a new status is on its way.
+          // Dropped by the server, or the connection failed: offer to run it again instead of waiting forever.
+          if (this.#closed || this.#last !== status) return;
+          this.#outdated = status;
+          this.problem = "The result could not be loaded. Run the test again.";
         });
     });
     // The server has taken up the run started here ("idle" is only its answer to the edit before that).
     $effect(() => {
       if (this.#last && this.#last.state !== "idle") this.#starting = false;
     });
-    $effect(() => () => (this.#closed = true));
+    $effect(() => () => {
+      this.#closed = true;
+      this.finder.stopHover(); // an answer still under way belongs to a model that is gone
+    });
   }
 
   region(at: FaceSelector): FaceRegion | undefined {

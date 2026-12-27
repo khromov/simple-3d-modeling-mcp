@@ -60,6 +60,8 @@ describe("viewer lab endpoints", () => {
     const page = await listen();
     const setup: StressSetup = { ...defaultSetup(), loads: [{ at: { side: "top" }, force: [0, 0, -10] }] };
     expect((await send("/lab/setup/1", "PUT", setup)).status).toBe(200);
+    // The first one came with the connection: a page that was cut off must not go on with an old setup.
+    expect((await page.next((m) => m.type === "stress-setup")).setup.loads).toEqual([]);
     expect(await page.next((m) => m.type === "stress-setup")).toMatchObject({ version: 1, setup });
     page.close();
   });

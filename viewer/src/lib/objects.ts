@@ -7,6 +7,8 @@ export interface ShownObject {
   color: string;
   /** Moves with the model; otherwise a thing of its own on the table. */
   held: boolean;
+  /** Weighs what the print settings make of it, instead of a given weight. */
+  printed: boolean;
   mass: MassProperties;
   mesh: ViewerMesh;
 }

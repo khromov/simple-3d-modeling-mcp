@@ -21,7 +21,10 @@ export interface PlacedObject {
   color: string;
   /** In the model's coordinates. */
   mesh: Mesh;
+  /** With the print settings it was last asked for. */
   mass: MassProperties;
+  /** Real weight in grams when it was given. Otherwise it is printed like the model: ask {@link massOf}. */
+  grams?: number;
   /** Moves with the model, as if held by it; otherwise it lies on the table as a thing of its own. */
   held: boolean;
   /** Volume shared with the model, mm³. Undefined until checked, null when it cannot be. */
@@ -65,6 +68,19 @@ export function objectMass(mesh: Mesh, print: PrintSettings, grams?: number): Ma
   return { ...m, mass: m.mass * f, inertia: m.inertia.map((v) => v * f) as MassProperties["inertia"] };
 }
 
+const weighedWith = new WeakMap<PlacedObject, string>();
+
+/** What an object weighs: as given, or as if printed with these settings. */
+export function massOf(object: PlacedObject, print: PrintSettings): MassProperties {
+  if (object.grams !== undefined) return object.mass;
+  const settings = JSON.stringify(print);
+  if (weighedWith.get(object) !== settings) {
+    object.mass = objectMass(object.mesh, print);
+    weighedWith.set(object, settings);
+  }
+  return object.mass;
+}
+
 /** How much two meshes cut into each other, in mm³; null when OpenSCAD cannot tell (e.g. a mesh that is not closed). */
 export async function overlapVolume(engine: Engine, a: Mesh, b: Mesh): Promise<number | null> {
   const [p, q] = [computeStats(a), computeStats(b)];
@@ -79,7 +95,11 @@ export async function overlapVolume(engine: Engine, a: Mesh, b: Mesh): Promise<n
   return r.log.errors.concat(r.log.warnings).some((e) => /top level object is empty|no geometry/i.test(e)) && !r.log.errors.some((e) => /not closed|manifold|import/i.test(e)) ? 0 : null;
 }
 
-/** Rounding of touching faces is no collision. */
-export function collides(overlap: number, object: Mesh): boolean {
-  return overlap > Math.max(0.5, 1e-4 * computeStats(object).volume);
+/**
+ * Rounding of touching faces is no collision. It grows with the area in touch, which is at
+ * most the surface of the smaller of the two, however large the other one is.
+ */
+export function collides(overlap: number, model: Mesh, object: Mesh): boolean {
+  const [a, b] = [computeStats(model), computeStats(object)];
+  return overlap > Math.min(2e-3 * Math.min(a.area, b.area), 0.01 * Math.min(a.volume, b.volume));
 }

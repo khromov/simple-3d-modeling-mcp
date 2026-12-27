@@ -1,5 +1,10 @@
 import type { StressSetup } from "../../../src/lab/types.js";
 
+/** Equal for equal setups, whatever order their keys are in: the server puts them in its own. */
+function fingerprint(value: unknown): string {
+  return JSON.stringify(value, (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+}
+
 /**
  * Keeps this page's force test setup and the server's in step. The server tells
  * every page about every change, this page's own included. While an edit made
@@ -45,7 +50,7 @@ export class SetupSync {
   /** The server's message that the setup changed. */
   receive(setup: StressSetup): void {
     if (!this.#saving) return this.#adopt(setup);
-    if (JSON.stringify(setup) === this.#sent) {
+    if (fingerprint(setup) === this.#sent) {
       this.#echoed = true;
       this.#foreign = null;
     } else {
@@ -62,7 +67,7 @@ export class SetupSync {
     try {
       while (this.#dirty) {
         this.#dirty = false;
-        this.#sent = JSON.stringify(this.#current);
+        this.#sent = fingerprint(this.#current);
         this.#echoed = false;
         this.#foreign = null;
         this.#saved = await this.save(this.#current!);

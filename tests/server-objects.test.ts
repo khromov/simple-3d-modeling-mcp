@@ -89,6 +89,23 @@ describe("show_with_model", () => {
     expect(app.viewer.state.latest!.objects).toEqual([]); // … until it is removed
   });
 
+  it("is not fooled by the size of a wall that a bracket disappears into", async () => {
+    await call("render", { code: "cube([40, 60, 5]); cube([40, 5, 60]);", title: "Bracket", width: 64, height: 64 });
+    const wall = (y: number) => call("show_with_model", { objects: [{ name: "Wall", code: `translate([-1000, ${y}, -1200]) cube([2000, 100, 2400]);` }], width: 64, height: 64 });
+    expect(textOf(await wall(-90))).toContain("DOES NOT FIT");
+    expect(textOf(await wall(-100))).toContain("fits: does not cut into the model");
+  });
+
+  it("weighs an object without a given weight as printed, also after the settings change", async () => {
+    const code = "cube([60, 40, 3]);";
+    await call("render", { code, title: "Plate", width: 64, height: 64 });
+    const objects = [{ name: "Lid", code: "cube([60, 40, 30]);", position: [0, 0, 3] }, { name: "Nut", code: "cube(10);", position: [0, 0, 33], weight_g: 7 }];
+    const sparse = textOf(await call("show_with_model", { objects, width: 64, height: 64 }));
+    expect(Number(/Lid: .* · (\d+) g/.exec(sparse)?.[1])).toBeLessThan(40);
+    const solid = textOf(await call("physics_test", { code, test: "stand", print: { infill: 100 } }));
+    expect(solid).toContain("Tested together with: Lid (89 g), Nut (7 g)");
+  });
+
   it("changes nothing when one of the objects is broken", async () => {
     await call("show_with_model", { objects: [phone(71)], width: 64, height: 64 });
     const r = await call("show_with_model", { objects: [phone(70), { name: "Broken", code: "cube([1, 2" }], width: 64, height: 64 });

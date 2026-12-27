@@ -117,6 +117,16 @@ describe("SetupSync", () => {
     expect(shown).toEqual([20, 30]);
   });
 
+  it("knows its own change again when the server lists the keys in another order", async () => {
+    const { sync, saves } = start();
+    sync.edit(at(21));
+    sync.receive(Object.fromEntries(Object.entries(at(21)).reverse()) as unknown as StressSetup);
+    sync.receive(at(55)); // someone else, after ours
+    saves[0].ok();
+    await sync.settled();
+    expect(sync.current?.temperature).toBe(55);
+  });
+
   it("saves edits one after the other and skips the ones in between", async () => {
     const { sync, saves } = start();
     for (const t of [21, 22, 23]) sync.edit(at(t));

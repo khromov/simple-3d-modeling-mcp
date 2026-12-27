@@ -10,6 +10,7 @@ import { resolveFaces } from "../lab/faces.js";
 import { encodeStressField } from "../lab/field.js";
 import type { Lab } from "../lab/lab.js";
 import { DEFAULT_PRINT, MATERIALS, resolveMaterial } from "../lab/materials.js";
+import { massOf } from "../lab/objects.js";
 import { parseWith, printSchema, selectorSchema, setupSchema } from "../lab/setup.js";
 import { massProperties, voxelize } from "../lab/voxelize.js";
 import type { ModelVersion } from "./viewer-state.js";
@@ -30,7 +31,7 @@ export async function handleLab(
     json(res, { materials: Object.values(MATERIALS), defaults: DEFAULT_PRINT });
     return true;
   }
-  const m = /^\/lab\/(setup|faces|mass|stress)\/(\d+)$/.exec(path);
+  const m = /^\/lab\/(setup|faces|mass|stress)\/(\d+)(?:\/(\d+))?$/.exec(path);
   const model = m && getVersion(Number(m[2]));
   if (!m || !model) return false;
   const { version } = model;
@@ -50,6 +51,13 @@ export async function handleLab(
         return true;
       case "POST mass": {
         const print = parseWith(printSchema, await readJson(req));
+        if (m[3] !== undefined) {
+          // One of the objects shown with the model.
+          const object = model.objects[Number(m[3])];
+          if (!object) return false;
+          json(res, massOf(object, print));
+          return true;
+        }
         json(res, massProperties(voxelize(model.mesh, print, { maxCells: MASS_CELLS }), resolveMaterial(print), print));
         return true;
       }
