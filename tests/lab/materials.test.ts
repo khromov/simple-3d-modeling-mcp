@@ -140,3 +140,15 @@ describe("infillStiffness", () => {
     expect(new URL(INFILL_SOURCE.url).protocol).toBe("https:");
   });
 });
+
+describe("layer bond", () => {
+  // Data sheets promise up to twice as much. A safety factor must not rest on that.
+  it.each([
+    ["pla", 17],
+    ["petg", 18],
+    ["asa", 23.4],
+    ["pc", 42],
+  ] as const)("uses the lowest published strength across the layers for %s", (id, lowest) => {
+    expect(MATERIALS[id].strengthAcross).toBe(lowest);
+  });
+});

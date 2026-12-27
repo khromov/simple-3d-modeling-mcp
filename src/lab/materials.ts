@@ -3,8 +3,9 @@
  * every number. Units as in types.ts (g/cm³, MPa, °C, hours).
  *
  * Stiffness and strength are ISO 527 tests on printed specimens, pulled along
- * the layers (X-Y) and across them (Z). They come from good prints: other labs
- * have measured layer bonds of about half as much (see the notes).
+ * the layers (X-Y) and across them (Z). The strength across the layers is the
+ * lowest value found per plastic: data sheets come from ideal prints, and other
+ * labs measured layer bonds down to less than half of theirs (see the notes).
  *
  * Creep is fitted to 1 + a · hours^n over months to years, from tests that
  * lasted hours to weeks, so every creep curve is an estimate. Friction on wood
@@ -17,6 +18,8 @@ const POLYMAKER = "https://wiki.polymaker.com/polymaker-products/more-about-our-
 
 /** The fields a manufacturer's data sheet covers. */
 const SHEET_FIELDS = ["density", "modulus", "modulusAcross", "strength", "strengthAcross", "glassTransition"];
+/** The same for plastics whose layer bond someone else measured lower. */
+const SHEET_FIELDS_BUT_BOND = SHEET_FIELDS.filter((f) => f !== "strengthAcross");
 
 const FRICTION_ON_WOOD = 0.3;
 const FRICTION_SOURCE: MaterialSource = {
@@ -42,13 +45,13 @@ export const MATERIALS: Record<MaterialId, Material> = {
     modulusAcross: 2160,
     poisson: 0.33,
     strength: 39,
-    strengthAcross: 35,
+    strengthAcross: 17,
     glassTransition: 60,
     creep: { a: 0.21, n: 0.31, temperature: 20, linearLimit: 0.25 },
     frictionOnWood: FRICTION_ON_WOOD,
     sources: [
       {
-        fields: SHEET_FIELDS,
+        fields: SHEET_FIELDS_BUT_BOND,
         title: "Bambu PLA Basic technical data sheet V2.0",
         url: "https://cdn.shopify.com/s/files/1/0380/5149/files/Bambu_PLA_Basic_Technical_Data_Sheet.pdf",
         note: "Measured on printed specimens, X-Y and Z. Other brands reach 51 to 52 MPa along the layers.",
@@ -57,7 +60,7 @@ export const MATERIALS: Record<MaterialId, Material> = {
         fields: ["strengthAcross"],
         title: "Prusament PLA technical datasheet 1.1",
         url: "https://www.matterhackers.com/r/xFvGl8",
-        note: "For comparison: Prusa's own interlayer adhesion test gives 17 ± 3 MPa, half the value used here.",
+        note: "Prusa's interlayer adhesion test: 17 ± 3 MPa. Used instead of the data sheet's 35 MPa, because a safety factor should not count on a perfect layer bond.",
       },
       {
         fields: ["poisson"],
@@ -89,13 +92,13 @@ export const MATERIALS: Record<MaterialId, Material> = {
     modulusAcross: 1899,
     poisson: 0.4,
     strength: 50.8,
-    strengthAcross: 42.8,
+    strengthAcross: 18,
     glassTransition: 81,
     creep: { a: 0.078, n: 0.3, temperature: 23, linearLimit: 0.5 },
     frictionOnWood: FRICTION_ON_WOOD,
     sources: [
       {
-        fields: SHEET_FIELDS,
+        fields: SHEET_FIELDS_BUT_BOND,
         title: "Polymaker PolyLite PETG technical data sheet",
         url: `${POLYMAKER}/petg-pet/polylite-tm-petg`,
         note: "Measured on printed specimens, X-Y and Z.",
@@ -104,7 +107,7 @@ export const MATERIALS: Record<MaterialId, Material> = {
         fields: ["strengthAcross"],
         title: "Prusament PETG technical datasheet 1.1",
         url: "https://www.3dprintergear.com.au/assets/files/technical-data-sheet%20(1).pdf",
-        note: "For comparison: Prusa's own interlayer adhesion test gives 18 ± 4 MPa, less than half the value used here.",
+        note: "Prusa's interlayer adhesion test: 18 ± 4 MPa. Used instead of the data sheet's 42.8 MPa, because a safety factor should not count on a perfect layer bond.",
       },
       {
         fields: ["poisson", "creep"],
@@ -171,13 +174,13 @@ export const MATERIALS: Record<MaterialId, Material> = {
     modulusAcross: 1965,
     poisson: 0.37,
     strength: 43.8,
-    strengthAcross: 32,
+    strengthAcross: 23.4,
     glassTransition: 98,
     creep: { a: 0.175, n: 0.23, temperature: 23, linearLimit: 0.3 },
     frictionOnWood: FRICTION_ON_WOOD,
     sources: [
       {
-        fields: SHEET_FIELDS,
+        fields: SHEET_FIELDS_BUT_BOND,
         title: "Polymaker PolyLite ASA technical data sheet",
         url: `${POLYMAKER}/abs-asa/polylite-tm-asa`,
         note: "Measured on printed specimens, X-Y and Z.",
@@ -186,7 +189,7 @@ export const MATERIALS: Record<MaterialId, Material> = {
         fields: ["poisson", "strengthAcross"],
         title: "Yap et al., Finite element analysis of 3D-printed acrylonitrile styrene acrylate (ASA) with ultrasonic material characterization",
         url: "https://dr.ntu.edu.sg/server/api/core/bitstreams/4f758a95-e70a-4056-8d0e-f72ba5f80ffa/content",
-        note: "Poisson's ratio: mean of the measured directions. For comparison, their upright specimens broke at 23.4 MPa, below the value used here.",
+        note: "Poisson's ratio: mean of the measured directions. Their upright specimens broke at 23.4 MPa, which is used instead of the data sheet's 32 MPa, because a safety factor should not count on a perfect layer bond.",
       },
       {
         fields: ["creep"],
@@ -212,13 +215,13 @@ export const MATERIALS: Record<MaterialId, Material> = {
     modulusAcross: 2371,
     poisson: 0.36,
     strength: 69.1,
-    strengthAcross: 52.8,
+    strengthAcross: 42,
     glassTransition: 113,
     creep: { a: 0.091, n: 0.154, temperature: 23, linearLimit: 0.3 },
     frictionOnWood: FRICTION_ON_WOOD,
     sources: [
       {
-        fields: SHEET_FIELDS,
+        fields: SHEET_FIELDS_BUT_BOND,
         title: "Polymaker PolyLite PC technical data sheet",
         url: `${POLYMAKER}/polycarbonate/polylite-tm-pc`,
         note: "Measured on printed specimens, X-Y and Z. PolyLite PC is a printing blend: pure PC softens at a higher temperature.",
@@ -227,7 +230,7 @@ export const MATERIALS: Record<MaterialId, Material> = {
         fields: ["poisson", "strengthAcross"],
         title: "Cantrell et al., Experimental characterization of the mechanical properties of 3D-printed ABS and polycarbonate parts",
         url: "https://web.mae.ufl.edu/rapidpro/pages/3D%20Printing%20Paper%20Final%20Manuscript.pdf",
-        note: "Poisson's ratio: middle of the measured directions (0.29 to 0.39). For comparison, their upright specimens broke at 42 to 44 MPa, below the value used here.",
+        note: "Poisson's ratio: middle of the measured directions (0.29 to 0.39). Their upright specimens broke at 42 to 44 MPa; the lower end is used instead of the data sheet's 52.8 MPa, because a safety factor should not count on a perfect layer bond.",
       },
       {
         fields: ["creep"],
