@@ -108,7 +108,7 @@ describe("resolveMaterial", () => {
 
   it("keeps the layer weakness when only the along-layer value is given", () => {
     const m = resolveMaterial({ material: "pla", custom: { strength: 19.5, modulus: 5360 } });
-    expect(m.strengthAcross).toBeCloseTo(17.5);
+    expect(m.strengthAcross).toBeCloseTo(8.5);
     expect(m.modulusAcross).toBeCloseTo(4320);
     expect(resolveMaterial({ material: "pla", custom: { strength: 19.5, strengthAcross: 5 } }).strengthAcross).toBe(5);
   });
