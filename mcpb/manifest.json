@@ -72,6 +72,18 @@
       "description": "Export STL, 3MF (with colours), OBJ, OFF, SVG or DXF to disk"
     },
     {
+      "name": "physics_test",
+      "description": "Put the model on a simulated table: does it stand, tip, slide, and how does it land"
+    },
+    {
+      "name": "stress_test",
+      "description": "Simulate a load on the printed part: strength, bending and long-term sag for PLA, PETG and other plastics"
+    },
+    {
+      "name": "stress_setup",
+      "description": "Read the force test the user set up in the viewer, and the supported plastics"
+    },
+    {
       "name": "validate",
       "description": "Fast syntax and assert() check"
     },

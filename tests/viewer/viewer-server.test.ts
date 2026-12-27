@@ -43,7 +43,7 @@ describe("ViewerServer", () => {
     expect(res.headers.get("cache-control")).toBe("no-cache");
     const csp = res.headers.get("content-security-policy") ?? "";
     expect(csp).toContain("default-src 'self'");
-    expect(csp).toContain("script-src 'self';");
+    expect(csp).toContain("script-src 'self' 'wasm-unsafe-eval';"); // WebAssembly for the physics engine, but no eval()
     expect(csp).not.toContain("unsafe-inline");
     const html = await res.text();
     expect(html).toMatch(/<script type="module"[^>]* src="\/assets\/[^"]+\.js"/);

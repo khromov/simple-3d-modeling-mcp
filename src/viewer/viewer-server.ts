@@ -16,9 +16,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { platform, tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
+import { StressService } from "../fea/stress-service.js";
 import { isDefaultColor } from "../geometry/mesh.js";
+import { Lab } from "../lab/lab.js";
 import { VIEWER_UI_DIR } from "../paths.js";
 import { write3mf, writeBinaryStl } from "../geometry/writers.js";
+import { handleLab } from "./lab-routes.js";
 import { ViewerState, type AddVersionInput, type ModelVersion } from "./viewer-state.js";
 
 const SLICERS: Record<string, { mac: string; win: string; linux: string }> = {
@@ -93,8 +96,9 @@ function safeFileName(title: string): string {
   return (title || "model").replace(/[^A-Za-z0-9 _.-]+/g, "").trim().replace(/\s+/g, "-").slice(0, 60) || "model";
 }
 
+// 'wasm-unsafe-eval' lets the page compile WebAssembly (the Rapier physics engine); it does not allow eval() of scripts.
 const PAGE_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; img-src 'self' data:";
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; img-src 'self' data:";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -136,6 +140,8 @@ export interface ViewerServerOptions {
   maxVersions?: number;
   /** Directory of the built viewer page (default: dist/viewer-ui in this package). */
   uiDir?: string;
+  /** Force simulator state (default: one with its own solver worker). */
+  lab?: Lab;
 }
 
 export class ViewerServer {
@@ -148,16 +154,26 @@ export class ViewerServer {
   private readonly _uiDir: string;
   private _uiFiles: Promise<Map<string, string>> | null = null;
   private readonly _uiCache = new Map<string, Buffer>();
+  /** The version a page asked for last; undefined while pages follow the newest. */
+  private _selected: number | undefined;
   readonly state: ViewerState;
+  readonly lab: Lab;
 
   constructor(opts: ViewerServerOptions | number = {}) {
     const o = typeof opts === "number" ? { maxVersions: opts } : opts;
     this.state = new ViewerState(o.maxVersions ?? 30);
     this._uiDir = o.uiDir ?? VIEWER_UI_DIR;
+    this.lab = o.lab ?? new Lab(new StressService());
+    this.lab.onMessage = (message) => this.broadcast(JSON.stringify(message));
   }
 
   get isRunning(): boolean {
     return this._server !== null && this._server.listening;
+  }
+
+  /** The version the user is looking at: the one picked from the history, else the newest. */
+  get focused(): ModelVersion | undefined {
+    return (this._selected !== undefined ? this.state.getVersion(this._selected) : undefined) ?? this.state.latest;
   }
 
   get url(): string | null {
@@ -224,6 +240,16 @@ export class ViewerServer {
     const path = url.pathname;
 
     if (req.method === "GET" && (await this.serveUi(path, res))) return;
+
+    if (path.startsWith("/lab/")) {
+      if (req.method !== "GET" && !this.allowedOrigin(req.headers.origin)) {
+        res.writeHead(403);
+        res.end("Forbidden");
+        return;
+      }
+      if (!(await handleLab(req, res, path, this.lab, (version) => this.state.getVersion(version)))) this.notFound(res);
+      return;
+    }
 
     let m = /^\/mesh\/(\d+)$/.exec(path);
     if (req.method === "GET" && m) {
@@ -350,13 +376,16 @@ export class ViewerServer {
     ws.on("error", () => this._clients.delete(ws));
     ws.send(JSON.stringify({ type: "model-history", versions: this.state.getHistory() }));
     const latest = this.state.latest;
-    if (latest) ws.send(this.updateMessage(latest));
+    if (latest) this.sendModel(ws, latest);
     ws.on("message", (data) => {
       try {
         const msg = JSON.parse(data.toString());
         if (msg.type === "request-model" && typeof msg.version === "number") {
           const model = this.state.getVersion(msg.version);
-          if (model) ws.send(this.updateMessage(model));
+          if (model) {
+            this._selected = model.version;
+            this.sendModel(ws, model);
+          }
         }
       } catch {
         // ignore malformed messages
@@ -364,20 +393,29 @@ export class ViewerServer {
     });
   }
 
+  /** A model and the state of its force test, for a page that just opened or switched versions. */
+  private sendModel(ws: WebSocket, model: ModelVersion): void {
+    ws.send(this.updateMessage(model));
+    ws.send(JSON.stringify({ type: "stress-status", version: model.version, status: this.lab.status(model.version) }));
+  }
+
   /** Records a model version and notifies connected viewers. */
   pushModel(input: AddVersionInput): ModelVersion {
     const { entry, added } = this.state.addVersion(input);
     const msg = this.updateMessage(entry);
-    if (added || input.title) {
-      for (const client of this._clients) {
-        try {
-          client.send(msg);
-        } catch {
-          // client went away
-        }
+    if (added) this._selected = undefined; // pages jump to the new version
+    if (added || input.title) this.broadcast(msg);
+    return entry;
+  }
+
+  private broadcast(message: string): void {
+    for (const client of this._clients) {
+      try {
+        client.send(message);
+      } catch {
+        // client went away
       }
     }
-    return entry;
   }
 
   async stop(): Promise<void> {
@@ -389,6 +427,7 @@ export class ViewerServer {
       }
     }
     this._clients.clear();
+    await this.lab.dispose();
     if (this._wss) {
       this._wss.close();
       this._wss = null;

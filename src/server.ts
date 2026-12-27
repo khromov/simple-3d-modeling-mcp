@@ -20,12 +20,24 @@ import type { Engine, EngineLog, Params, PreparedSource } from "./engine/types.j
 import { UserError } from "./errors.js";
 import { formatStats } from "./geometry/stats.js";
 import { write3mf, writeBinaryStl, writeObj, writeOff } from "./geometry/writers.js";
+import type { Mesh } from "./geometry/mesh.js";
+import { MATERIALS, resolveMaterial } from "./lab/materials.js";
+import { renderStressPng } from "./lab/picture.js";
+import { describePrint, describeResult, describeSetup, materialTable } from "./lab/report.js";
+import { loadSchema, printSchema, supportSchema } from "./lab/setup.js";
+import type { StressSetup, Vec3 } from "./lab/types.js";
+import { massProperties, voxelize } from "./lab/voxelize.js";
 import { ModelService, type Model } from "./model-service.js";
 import { bundledLibraries, bundledLibraryVersion, PACKAGE_NAME, PACKAGE_VERSION } from "./paths.js";
+import { loadRapier } from "./physics/rapier.js";
+import { describeDrop, describePush, describeStand, describeTip, weakestDirection } from "./physics/report.js";
+import { tableScene, testDrop, testPush, testStand, testTip, type PhysicsModel } from "./physics/tests.js";
+import { buildCollisionShape, type CollisionShape, type Pose, type Rapier } from "./physics/world.js";
 import { parseView, resolvePreset, VIEW_HELP, VIEW_NAMES, type PresetView } from "./rendering/camera.js";
 import { renderMultiView, renderTurntable, TurntableTooLargeError } from "./rendering/previews.js";
 import { renderMeshPng } from "./rendering/software-renderer.js";
 import { ViewerServer } from "./viewer/index.js";
+import type { ModelVersion } from "./viewer/viewer-state.js";
 
 // ---------------------------------------------------------------------------
 // Options
@@ -221,6 +233,8 @@ export function createServer(opts: CreateServerOptions): AppServer {
   const autoOpen = opts.autoOpenViewer ?? true;
   const engine = opts.engine;
   const models = new ModelService(engine);
+  /** Taking a mesh apart into convex pieces can take seconds; the cached mesh keeps its shape. */
+  const shapes = new WeakMap<Mesh, CollisionShape>();
   let browserOpened = false;
 
   /** Wraps a handler: user errors and oversized payloads become isError results instead of protocol errors. */
@@ -241,12 +255,17 @@ export function createServer(opts: CreateServerOptions): AppServer {
     return { src, outcome };
   }
 
-  async function publish(model: Model, src: PreparedSource, title?: string, params?: Params): Promise<string | undefined> {
+  /** Adds the model to the viewer's history, without needing the viewer to run. */
+  function record(model: Model, src: PreparedSource, title?: string, params?: Params): ModelVersion {
+    const overrides = paramAssignments(params);
+    const source = { code: src.code, file: src.path ? basename(src.path) : undefined, params: overrides.length ? overrides : undefined };
+    return viewer.pushModel({ mesh: model.mesh, stats: model.stats, is2D: model.is2D, title: title?.trim() || defaultTitle(src), key: model.key, source });
+  }
+
+  /** Starts the viewer, and opens it in the browser the first time. */
+  async function startViewer(): Promise<string | undefined> {
     try {
       if (!viewer.isRunning) await viewer.start();
-      const overrides = paramAssignments(params);
-      const source = { code: src.code, file: src.path ? basename(src.path) : undefined, params: overrides.length ? overrides : undefined };
-      viewer.pushModel({ mesh: model.mesh, stats: model.stats, is2D: model.is2D, title: title?.trim() || defaultTitle(src), key: model.key, source });
       if (autoOpen && !browserOpened && viewer.url) {
         browserOpened = true;
         openUrl(viewer.url);
@@ -255,6 +274,11 @@ export function createServer(opts: CreateServerOptions): AppServer {
     } catch {
       return undefined; // the viewer is a convenience; never fail a render because of it
     }
+  }
+
+  async function publish(model: Model, src: PreparedSource, title?: string, params?: Params): Promise<string | undefined> {
+    record(model, src, title, params);
+    return startViewer();
   }
 
   // -- Resources ------------------------------------------------------------
@@ -487,6 +511,186 @@ export function createServer(opts: CreateServerOptions): AppServer {
       }
       content.push(text(lines.join("\n\n")));
       return { content };
+    }),
+  );
+
+  // -- physics_test -----------------------------------------------------------
+
+  function collisionShape(R: Rapier, mesh: Mesh): CollisionShape {
+    let shape = shapes.get(mesh);
+    if (!shape) shapes.set(mesh, (shape = buildCollisionShape(R, mesh)));
+    return shape;
+  }
+
+  server.tool(
+    {
+      name: "physics_test",
+      title: "Test on a table",
+      description:
+        "Put the 3D-printed model on a simulated wooden table and see what happens. stand: does it stay up by itself. tip: how far the table can be tilted before it slides or falls over, per direction. push: how hard it can be pushed before it slides or tips. drop: how hard it lands and how it comes to rest. Uses real weight and balance for the plastic, walls and infill. The user can play with the same model by hand in the viewer's Table mode. For strength and bending use stress_test.",
+      schema: z.object({
+        ...sourceShape,
+        test: z.enum(["stand", "tip", "push", "drop"]),
+        rotation: z
+          .tuple([z.number(), z.number(), z.number()])
+          .optional()
+          .describe("Turn the model before it is put down, in degrees like OpenSCAD's rotate([x, y, z]). Default: as modelled."),
+        directions: z
+          .array(z.number().min(-360).max(360))
+          .min(1)
+          .max(8)
+          .optional()
+          .describe("Directions for tip and push, in degrees seen from above: 0 = right (+X), 90 = back (+Y). Default: 0, 90, 180 and 270 for tip, 0 for push."),
+        height_mm: z
+          .number()
+          .min(0)
+          .max(2000)
+          .optional()
+          .describe("push: height above the table where it is pushed (default: halfway up). drop: how high it is dropped from (default 100)."),
+        print: printSchema.partial().optional().describe("Print settings to change (default: PLA, 3 walls, 15% infill)"),
+        width: z.number().int().min(256).max(2048).optional().describe("Image width in pixels (default 800)"),
+        height: z.number().int().min(256).max(2048).optional().describe("Image height in pixels (default 600)"),
+        params: paramsSchema,
+        title: titleSchema,
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    handle(async (args) => {
+      const { src, outcome } = await loadModel(args, args.params);
+      if (!outcome.ok) return failure("The model could not be built, so there is nothing to test.", outcome.log);
+      const { model } = outcome;
+      if (model.is2D) throw new UserError("This is a 2D design. linear_extrude() it to put it on the table.");
+      const version = record(model, src, args.title, args.params);
+      const viewerUrl = await startViewer();
+      const setup = viewer.lab.setup(version.version);
+      const print = { ...setup.print, ...args.print };
+      if (args.print) viewer.lab.setSetup(version.version, { ...setup, print });
+
+      const R = await loadRapier();
+      const material = resolveMaterial(print);
+      const mass = massProperties(voxelize(model.mesh, print, { maxCells: 40_000 }), material, print);
+      const part: PhysicsModel = { shape: collisionShape(R, model.mesh), mass, friction: material.frictionOnWood };
+      const rotation = args.rotation as Vec3 | undefined;
+
+      let pose: Pose;
+      let report: string;
+      if (args.test === "stand") {
+        const r = testStand(R, part, { rotation });
+        [pose, report] = [r.pose, describeStand(r)];
+      } else if (args.test === "tip") {
+        const r = testTip(R, part, { rotation, directions: args.directions });
+        [pose, report] = [weakestDirection(r)!.pose, describeTip(r)];
+      } else if (args.test === "push") {
+        const r = (args.directions ?? [0]).map((direction) => testPush(R, part, { rotation, direction, height: args.height_mm }));
+        [pose, report] = [r[0].pose, r.map(describePush).join("\n")];
+      } else {
+        const r = testDrop(R, part, { rotation, height: args.height_mm ?? 100 });
+        [pose, report] = [r.pose, describeDrop(r)];
+      }
+
+      const lines = [
+        report,
+        `Weight: ${(mass.mass * 1000).toFixed(1)} g · Centre of mass: [${mass.center.map((v) => Math.round(v * 10) / 10).join(", ")}] in model coordinates · Friction on wood: about ${material.frictionOnWood}\nPrint: ${describePrint(print)}`,
+      ];
+      if (part.shape.volumeRatio < 0.97) {
+        lines.push("Note: walls this thin are partly missing from the simplified shape used for contacts, so treat the result as rough.");
+      } else if (part.shape.volumeRatio > 1.3) {
+        lines.push("Note: some inner corners and narrow gaps are filled in the simplified shape used for contacts. That matters for things that go inside the part, less for how it stands.");
+      }
+      if (viewerUrl) lines.push(`Try it by hand (Table mode): ${viewerUrl}`);
+      const png = renderMeshPng(tableScene(model.mesh, pose), { projection: "perspective", width: args.width ?? 800, height: args.height ?? 600 });
+      return { content: [image(png), text(lines.join("\n\n"))] };
+    }),
+  );
+
+  // -- stress_test ------------------------------------------------------------
+
+  const PLACES =
+    '{"side": "top"} (bottom/top/left/right/front/back), {"point": [x, y, z]} for the face nearest to that point (add "radius" for a round patch of it), or {"box": {"min": [x, y, z], "max": [x, y, z]}} for all surface in a box. Model coordinates in mm.';
+
+  server.tool(
+    {
+      name: "stress_test",
+      title: "Test strength and bending",
+      description:
+        "Simulate a load on the 3D-printed model: will it break, how far does it bend, and how much does it sag when the load stays on for days to years (PLA creeps a lot). Accounts for plastic, walls, infill and print direction. Returns a safety factor, stress, bending, sag over time and a picture of the bent part. Anything you leave out keeps the setup shown in the viewer, which the user can edit by clicking faces; call stress_setup to read it.",
+      schema: z.object({
+        ...sourceShape,
+        supports: z.array(supportSchema).min(1).max(32).optional().describe(`Where the part is held. at: ${PLACES}`),
+        loads: z.array(loadSchema).max(32).optional().describe("Forces on the part. `at` works as in supports."),
+        print: printSchema.partial().optional().describe("Print settings to change (default: PLA, 3 walls, 15% infill, printed Z up)"),
+        ownWeight: z.boolean().optional().describe("Include the part's own weight (default true)"),
+        temperature: z.number().min(-40).max(200).optional().describe("Room temperature in °C (default 23). A parked car in the sun reaches 60 or more."),
+        quality: z.enum(["fast", "normal", "fine"]).optional().describe("Finer grids take longer. Use fine for thin walls and final checks."),
+        view: z.string().optional().describe(`Camera: ${VIEW_HELP}. Default: iso.`),
+        width: z.number().int().min(256).max(2048).optional().describe("Image width in pixels (default 1024)"),
+        height: z.number().int().min(256).max(2048).optional().describe("Image height in pixels (default 768)"),
+        params: paramsSchema,
+        title: titleSchema,
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    handle(async (args) => {
+      const camera = parseView(args.view);
+      const { src, outcome } = await loadModel(args, args.params);
+      if (!outcome.ok) return failure("The model could not be built, so there is nothing to test.", outcome.log);
+      const version = record(outcome.model, src, args.title, args.params);
+      const viewerUrl = await startViewer();
+
+      const current = viewer.lab.setup(version.version);
+      const setup: StressSetup = {
+        print: { ...current.print, ...args.print },
+        supports: args.supports ?? current.supports,
+        loads: args.loads ?? current.loads,
+        ownWeight: args.ownWeight ?? current.ownWeight,
+        temperature: args.temperature ?? current.temperature,
+        quality: args.quality ?? current.quality,
+      };
+      if (setup.loads.length === 0 && !setup.ownWeight) throw new UserError("There is nothing to test: add a load, or set ownWeight to true.");
+      viewer.lab.setSetup(version.version, setup);
+      viewer.lab.show("stress");
+
+      const result = await viewer.lab.run(version);
+      const { png, exaggeration } = renderStressPng(result, {
+        camera,
+        projection: "perspective",
+        width: args.width ?? 1024,
+        height: args.height ?? 768,
+      });
+      const lines = [describeResult(setup, result.summary, exaggeration, outcome.model.mesh)];
+      if (setup.loads.length === 0) lines.push("Only the part's own weight was tested. Pass `loads` to test it in use.");
+      if (viewerUrl) lines.push(`Interactive result (Stress mode): ${viewerUrl}`);
+      return { content: [image(png), text(lines.join("\n\n"))] };
+    }),
+  );
+
+  // -- stress_setup -----------------------------------------------------------
+
+  server.tool(
+    {
+      name: "stress_setup",
+      title: "Read the force test setup",
+      description:
+        "Read the force test as it stands in the viewer: the faces the user clicked to hold or load, the print settings and the last result. Also lists the supported plastics and their properties. Use it before stress_test when the user set something up themselves.",
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    handle(async () => {
+      const latest = viewer.focused;
+      const parts: string[] = [];
+      if (latest) {
+        const setup = viewer.lab.setup(latest.version);
+        const result = viewer.lab.result(latest.version);
+        parts.push(
+          `Model: ${latest.title} (v${latest.version})\n${describeSetup(setup)}`,
+          `As JSON, for stress_test: ${JSON.stringify(setup)}`,
+          result ? `Last result:\n${describeResult(setup, result.summary, 1).split("\n\n").slice(0, 2).join("\n")}` : "Not tested yet.",
+        );
+        if (!viewer.lab.hasEditedSetup) parts.push("Nobody has changed the setup yet: these are the defaults.");
+      } else {
+        parts.push("No model yet. Render one first.");
+      }
+      parts.push(materialTable(Object.values(MATERIALS)));
+      return { content: [text(parts.join("\n\n"))] };
     }),
   );
 
