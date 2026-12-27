@@ -9,6 +9,8 @@
 
   interface Props {
     things: ThingInfo[];
+    /** Name of the model that is being put on the table: its row is there already. */
+    arriving: string | null;
     selected: number | null;
     onselect: (id: number) => void;
     onturn: (id: number) => void;
@@ -18,7 +20,7 @@
     onstartover: () => void;
   }
 
-  let { things, selected, onselect, onturn, ondrop, onduplicate, onremove, onstartover }: Props = $props();
+  let { things, arriving, selected, onselect, onturn, ondrop, onduplicate, onremove, onstartover }: Props = $props();
 
   const ICON = { size: 16, strokeWidth: 2.25 };
   const chosen = $derived(things.find((t) => t.id === selected));
@@ -38,8 +40,11 @@
     <button class="link" title="Remove everything but one copy of the model" onclick={onstartover}>Clear table</button>
   {/snippet}
 
-  {#if things.length > 0}
+  {#if things.length > 0 || arriving !== null}
     <ul>
+      {#if things.length === 0}
+        <li><button class="thing" disabled><span class="name">{arriving}</span><span class="mass">…</span></button></li>
+      {/if}
       {#each things as t (t.id)}
         <li {@attach t.id === selected && reveal}>
           <button class={["thing", { on: t.id === selected }]} aria-pressed={t.id === selected} onclick={() => onselect(t.id)}>

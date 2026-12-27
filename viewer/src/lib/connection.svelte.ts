@@ -9,6 +9,8 @@ const RETRY_MS = 2000;
 export class ViewerConnection {
   status = $state<ConnectionStatus>("connecting");
   history = $state.raw<HistoryEntry[]>([]);
+  /** The server has told which versions there are: from then on, no history means no model. */
+  known = $state(false);
   /** The latest force test setup the server sent, with the version it belongs to. */
   stressSetup = $state.raw<{ version: number; setup: StressSetup } | null>(null);
   /** The latest status per version: another page may be testing another one. */
@@ -66,6 +68,7 @@ export class ViewerConnection {
     }
     if (msg.type === "model-history") {
       this.history = msg.versions;
+      this.known = true;
     } else if (msg.type === "model-update") {
       const { version, title, timestamp } = msg;
       this.history = this.history.some((h) => h.version === version)

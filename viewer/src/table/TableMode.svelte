@@ -27,9 +27,11 @@
     dark: boolean;
     modelColor: string;
     connection: ViewerConnection;
+    /** Loaded before the mode opens, so that the menu does not fill in bit by bit. */
+    start: { version: number; materials: Material[]; setup: StressSetup };
   }
 
-  let { model, dark, modelColor, connection }: Props = $props();
+  let { model, dark, modelColor, connection, start }: Props = $props();
 
   let table = $state.raw<Snapshot>(EMPTY);
   let label = $state<HTMLElement>();
@@ -45,9 +47,11 @@
   $effect(() => play.stage.setTheme(dark));
   $effect(() => play.stage.setModelColor(modelColor));
 
-  let materials = $state.raw<Material[]>([]);
+  // svelte-ignore state_referenced_locally
+  let materials = $state.raw<Material[]>(start.materials);
   /** The force test's setup: its print settings are the table's too. */
-  let setup = $state.raw<StressSetup | null>(null);
+  // svelte-ignore state_referenced_locally
+  let setup = $state.raw<StressSetup | null>(start.setup);
   let failure = $state<string | null>(null);
 
   const printOf = (settings: PrintSettings): Print => ({
@@ -56,7 +60,8 @@
   });
 
   /** The version `setup` belongs to. */
-  let setupOf = 0;
+  // svelte-ignore state_referenced_locally
+  let setupOf = start.version;
 
   let latest = 0;
   async function follow({ info, mesh, objects }: Props["model"]) {
@@ -170,6 +175,7 @@
   </Section>
   <ThingList
     things={table.things}
+    arriving={!table.ready && !problem ? model.info.title : null}
     selected={table.selected}
     onselect={(id) => play.select(id)}
     onturn={(id) => play.turn(id)}

@@ -16,6 +16,9 @@
   import { decodeViewerMesh, type ViewerMesh } from "./lib/mesh.js";
   import type { ShownObject } from "./lib/objects.js";
   import type { ModelUpdate } from "./lib/protocol.js";
+  import { untrack } from "svelte";
+  import type { Material, StressSetup } from "../../src/lab/types.js";
+  import { getMaterials, getSetup } from "./lib/api.js";
 
   const THEME_KEY = "viewer-theme";
   const PAGE_TITLE = document.title;
@@ -78,8 +81,39 @@
   }
 
   // Loaded on first use: the physics engine alone is several MB.
-  const loadTable = () => import("./table/TableMode.svelte");
-  const loadStress = () => import("./stress/StressMode.svelte");
+  let TableMode = $state.raw<typeof import("./table/TableMode.svelte").default>();
+  let StressMode = $state.raw<typeof import("./stress/StressMode.svelte").default>();
+  /** What the table starts with, so that its menu is complete from the first frame. */
+  let start = $state.raw<{ version: number; materials: Material[]; setup: StressSetup } | null>(null);
+  let failed = $state<Mode | null>(null);
+  /** The view on screen. It only changes once the next one can be drawn complete. */
+  let view = $state<Mode | null>(null);
+
+  async function open(next: Mode, version: number | undefined) {
+    failed = null;
+    try {
+      if (next === "table" && version !== undefined) {
+        const [module, { materials }, setup] = await Promise.all([import("./table/TableMode.svelte"), getMaterials(), getSetup(version)]);
+        TableMode = module.default;
+        start = { version, materials, setup };
+      } else if (next === "stress") {
+        const [module] = await Promise.all([import("./stress/StressMode.svelte"), getMaterials()]);
+        StressMode = module.default;
+      }
+    } catch (e) {
+      console.error(`Could not open the ${next} mode`, e);
+      if (mode === next) failed = next;
+    }
+    if (mode === next) view = next;
+  }
+  $effect(() => {
+    const next = mode;
+    if (next === untrack(() => view)) return;
+    // Opened at this address: without a model there is only the model view, which says so.
+    const expected = connection.known ? connection.history.length > 0 : connection.status !== "disconnected";
+    if (next === "model" || (!model && !expected)) view = "model";
+    else if (model) void open(next, untrack(() => model?.info.version));
+  });
 
   const connection = new ViewerConnection(showUpdate, selectMode);
   $effect(() => {
@@ -99,22 +133,18 @@
   <TopBar status={connection.status} {dark} {mode} flat={model?.info.is2D ?? false} onselectmode={selectMode} ontoggletheme={toggleTheme} />
 
   <main>
-    {#if mode === "table" && model}
-      {#await loadTable()}
-        <Loading title="Setting the table…" />
-      {:then { default: TableMode }}
-        <TableMode {model} {dark} {modelColor} {connection} />
-      {:catch}
-        <Loading failed title="The table could not be loaded" detail="Reload the page to try again." />
-      {/await}
-    {:else if mode === "stress" && model}
-      {#await loadStress()}
-        <Loading title="Loading the force test…" />
-      {:then { default: StressMode }}
-        <StressMode {model} {dark} {modelColor} {connection} />
-      {:catch}
-        <Loading failed title="The force test could not be loaded" detail="Reload the page to try again." />
-      {/await}
+    {#if view === null || (failed && failed === view)}
+      <!-- Only when the page is opened or reloaded in a mode: otherwise the view before it stays until this one is ready. -->
+      {#if failed}
+        <Loading failed title={failed === "table" ? "The table could not be loaded" : "The force test could not be loaded"} detail="Reload the page to try again." />
+      {:else}
+        <Loading title={mode === "table" ? "Setting the table…" : "Loading the force test…"} />
+      {/if}
+      <Sidebar><span></span></Sidebar>
+    {:else if view === "table" && model && TableMode && start}
+      <TableMode {model} {dark} {modelColor} {connection} {start} />
+    {:else if view === "stress" && model && StressMode}
+      <StressMode {model} {dark} {modelColor} {connection} />
     {:else}
       <Viewport mesh={model?.mesh ?? null} objects={model?.objects.filter((o) => !hiddenObjects.has(o.name)) ?? []} {dark} {modelColor} />
 

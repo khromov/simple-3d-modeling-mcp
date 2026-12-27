@@ -15,7 +15,13 @@ async function request(path: string, method = "GET", body?: unknown): Promise<Re
   throw new Error(message);
 }
 
-export const getMaterials = async (): Promise<{ materials: Material[]; defaults: PrintSettings }> => (await request("/lab/materials")).json();
+let materials: Promise<{ materials: Material[]; defaults: PrintSettings }> | null = null;
+/** Asked for once: they do not change while the server runs. */
+export function getMaterials(): Promise<{ materials: Material[]; defaults: PrintSettings }> {
+  materials ??= request("/lab/materials").then((res) => res.json());
+  materials.catch(() => (materials = null));
+  return materials;
+}
 export const getSetup = async (version: number): Promise<StressSetup> => (await request(`/lab/setup/${version}`)).json();
 export const putSetup = async (version: number, setup: StressSetup): Promise<StressSetup> => (await request(`/lab/setup/${version}`, "PUT", setup)).json();
 export const findFaces = async (version: number, at: FaceSelector): Promise<FaceRegion> => (await request(`/lab/faces/${version}`, "POST", at)).json();
