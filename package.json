@@ -61,6 +61,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
     "@tmcp/transport-in-memory": "^0.1.1",
     "@types/node": "^26.6.6",
     "@types/ws": "^8.18.2",
