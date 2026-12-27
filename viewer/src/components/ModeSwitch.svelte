@@ -18,7 +18,7 @@
 
   const MODES = [
     { id: "model", label: "Model", icon: Box, title: "Look at the model" },
-    { id: "table", label: "Table", icon: Hand, title: "Play with the model on a wooden table" },
+    { id: "table", label: "Try it", icon: Hand, title: "Play with the model on a wooden table" },
     { id: "stress", label: "Stress", icon: Weight, title: "Load the model and see where it bends and breaks" },
   ] as const;
 </script>

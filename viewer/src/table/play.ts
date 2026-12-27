@@ -67,6 +67,8 @@ export interface Snapshot {
   tool: Tool;
   holding: boolean;
   push: PushInfo | null;
+  /** Something is on the table and the camera looks at it. */
+  ready: boolean;
   /** What the user is waiting for, if anything. */
   working: string | null;
   problem: string | null;
@@ -76,7 +78,7 @@ export interface Snapshot {
   filledCorners: string[];
 }
 
-export const EMPTY: Snapshot = { things: [], selected: null, tool: "grab", holding: false, push: null, working: null, problem: null, missingWalls: [], filledCorners: [] };
+export const EMPTY: Snapshot = { things: [], selected: null, tool: "grab", holding: false, push: null, ready: false, working: null, problem: null, missingWalls: [], filledCorners: [] };
 
 /** More than this gets slow, and there is little room left anyway. */
 export const MAX_THINGS = 20;
@@ -164,6 +166,8 @@ export class TablePlay {
   #selected: number | null = null;
   #tool: Tool = "grab";
   #working = 0;
+  /** The camera has found its place: before that it looks at the table from much too close. */
+  #framed = false;
   #problem: string | null = null;
   #nextId = 1;
   #stillFor = 0;
@@ -659,6 +663,7 @@ export class TablePlay {
     else this.stage.addObject(thing.id, what.kind);
     this.#putBack(thing);
     thing.home = thing.at;
+    if (!this.#framed) this.#lookAt(thing);
     return thing;
   }
 
@@ -748,6 +753,7 @@ export class TablePlay {
     const { min, max } = this.#world.bounds(t.body);
     const center = [0, 1, 2].map((k) => (min[k] + max[k]) / 2) as Vec3;
     this.stage.frame(center, Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]) / 2);
+    this.#framed = true;
   }
 
   /** Versions from the history come alone; the one on show brings what it holds. */
@@ -842,6 +848,7 @@ export class TablePlay {
       tool: this.#tool,
       holding: this.#hold !== null,
       push: this.#push,
+      ready: this.#framed,
       working: this.#working > 0 ? "Working out how the model touches things…" : null,
       problem: this.#problem,
       missingWalls: shapes.filter((s) => s.ratio < TRUE_SHAPE[0]).map((s) => s.name),

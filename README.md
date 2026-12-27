@@ -133,9 +133,9 @@ The viewer listens on `127.0.0.1` only and rejects requests from other web pages
 
 ## Physics Lab
 
-The viewer has three modes, switched at the top: **Model**, **Table** and **Stress**. The AI can run the same tests itself with `physics_test` and `stress_test`. Both modes share the print settings (plastic, walls, top/bottom layers, infill, print direction).
+The viewer has three modes, switched at the top: **Model**, **Try it** and **Stress**. The AI can run the same tests itself with `physics_test` and `stress_test`. Both modes share the print settings (plastic, walls, top/bottom layers, infill, print direction).
 
-### Table
+### Try it
 
 A rigid-body simulation ([Rapier](https://rapier.rs)) of your model on a wooden table. Weight, balance and inertia are those of the printed part, walls and infill included.
 

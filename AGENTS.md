@@ -59,7 +59,7 @@ viewer/                 the viewer page: Vite + Svelte 5 npm workspace, built in
   src/app.css           design tokens (light "paper" / dark "blueprint" themes), fonts, shared .btn/.tag styles
   src/components/       TopBar (status, theme toggle), Viewport (canvas + overlays), Controls (view toolbar),
                         numbered sidebar Sections (Dimensions, History, Code, Appearance, Export), CodeView, Logo
-  src/table/            Table mode (loaded on demand): Rapier in the page, collision shapes built in a web worker
+  src/table/            "Try it" mode, the table (loaded on demand): Rapier in the page, collision shapes built in a web worker
   src/stress/           Stress mode (loaded on demand): face picking, loads, bent part, sag chart
   src/lib/highlight.ts  OpenSCAD tokenizer for the read-only code view (tokens are rendered as text, never HTML)
   src/lib/scene.ts      three.js scene: model, edges, grid, axes, lights, orbit camera

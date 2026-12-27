@@ -3,7 +3,10 @@
   import LoaderCircle from "@lucide/svelte/icons/loader-circle";
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import { untrack } from "svelte";
+  import { prefersReducedMotion } from "svelte/motion";
+  import { fade } from "svelte/transition";
   import type { Material, PrintSettings, StressSetup } from "../../../src/lab/types.js";
+  import Loading from "../components/Loading.svelte";
   import PrintForm from "../components/PrintForm.svelte";
   import Section from "../components/Section.svelte";
   import Sidebar from "../components/Sidebar.svelte";
@@ -122,25 +125,35 @@
   <span class="mark bl" aria-hidden="true"></span>
   <span class="mark br" aria-hidden="true"></span>
 
-  <div class="notes">
-    <p class="hint">{HINTS[table.tool]}</p>
-    <div role="status">
-      {#if table.working}<p class="note"><LoaderCircle class="spin" size={15} strokeWidth={2.5} />{table.working}</p>{/if}
-      {#if problem}<p class="note bad"><TriangleAlert size={15} strokeWidth={2.25} />{problem}</p>{/if}
-    </div>
-  </div>
-
   <!-- Next to the arrow; the sidebar has the same number in words. -->
   <div class="force" bind:this={label} hidden aria-hidden="true">{table.push ? formatNewtons(table.push.newtons) : ""}{table.push?.motion ? ` · ${table.push.motion}` : ""}</div>
 
-  <TableToolbar
-    tool={table.tool}
-    {fallen}
-    ontool={(tool) => play.setTool(tool)}
-    onbringback={() => play.bringBack()}
-    onresetobjects={() => play.resetObjects()}
-    onresetview={() => play.stage.resetView()}
-  />
+  {#if table.ready}
+    <div class="notes">
+      <p class="hint">{HINTS[table.tool]}</p>
+      <div role="status">
+        {#if table.working}<p class="note"><LoaderCircle class="spin" size={15} strokeWidth={2.5} />{table.working}</p>{/if}
+        {#if problem}<p class="note bad"><TriangleAlert size={15} strokeWidth={2.25} />{problem}</p>{/if}
+      </div>
+    </div>
+    <TableToolbar
+      tool={table.tool}
+      {fallen}
+      ontool={(tool) => play.setTool(tool)}
+      onbringback={() => play.bringBack()}
+      onresetobjects={() => play.resetObjects()}
+      onresetview={() => play.stage.resetView()}
+    />
+  {:else}
+    <!-- Until the model is on the table and the camera has found it. -->
+    <div class="cover" out:fade={{ duration: prefersReducedMotion.current ? 0 : 220 }}>
+      {#if problem && !table.working}
+        <Loading failed title="The model could not be put on the table" detail={problem} />
+      {:else}
+        <Loading title="Setting the table…" detail={table.working} />
+      {/if}
+    </div>
+  {/if}
 </div>
 
 <Sidebar>
@@ -196,6 +209,7 @@
   .bl { bottom: 12px; left: 12px; border-width: 0 0 2px 2px; }
   .br { bottom: 12px; right: 12px; border-width: 0 2px 2px 0; }
 
+  .cover { position: absolute; inset: 0; z-index: 1; display: flex; }
   .notes { position: absolute; top: 24px; left: 24px; right: 24px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
   .hint, .note {
     display: flex;

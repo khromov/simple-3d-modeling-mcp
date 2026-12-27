@@ -4,6 +4,7 @@
   import Dimensions from "./components/Dimensions.svelte";
   import Export from "./components/Export.svelte";
   import History from "./components/History.svelte";
+  import Loading from "./components/Loading.svelte";
   import Section from "./components/Section.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import Together from "./components/Together.svelte";
@@ -100,19 +101,19 @@
   <main>
     {#if mode === "table" && model}
       {#await loadTable()}
-        <p class="loading">Setting the table…</p>
+        <Loading title="Setting the table…" />
       {:then { default: TableMode }}
         <TableMode {model} {dark} {modelColor} {connection} />
       {:catch}
-        <p class="loading">The table could not be loaded. Reload the page.</p>
+        <Loading failed title="The table could not be loaded" detail="Reload the page to try again." />
       {/await}
     {:else if mode === "stress" && model}
       {#await loadStress()}
-        <p class="loading">Loading the force test…</p>
+        <Loading title="Loading the force test…" />
       {:then { default: StressMode }}
         <StressMode {model} {dark} {modelColor} {connection} />
       {:catch}
-        <p class="loading">The force test could not be loaded. Reload the page.</p>
+        <Loading failed title="The force test could not be loaded" detail="Reload the page to try again." />
       {/await}
     {:else}
       <Viewport mesh={model?.mesh ?? null} objects={model?.objects.filter((o) => !hiddenObjects.has(o.name)) ?? []} {dark} {modelColor} />
@@ -150,7 +151,6 @@
 <style>
   .app { display: flex; flex-direction: column; height: 100%; }
   main { flex: 1; display: flex; min-height: 0; }
-  .loading { margin: auto; color: var(--ink-soft); font-size: 15px; }
 
   .title { font-size: 22px; font-weight: 650; line-height: 1.15; letter-spacing: -0.01em; overflow-wrap: anywhere; }
   .title.none { color: var(--ink-faint); }

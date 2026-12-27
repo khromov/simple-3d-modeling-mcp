@@ -622,7 +622,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       name: "physics_test",
       title: "Test on a table",
       description:
-        "Put the 3D-printed model on a simulated wooden table and see what happens. stand: does it stay up by itself. tip: how far the table can be tilted before it slides or falls over, per direction. push: how hard it can be pushed before it slides or tips. drop: how hard it lands and how it comes to rest. Uses real weight and balance for the plastic, walls and infill. The user can play with the same model by hand in the viewer's Table mode. For strength and bending use stress_test.",
+        "Put the 3D-printed model on a simulated wooden table and see what happens. stand: does it stay up by itself. tip: how far the table can be tilted before it slides or falls over, per direction. push: how hard it can be pushed before it slides or tips. drop: how hard it lands and how it comes to rest. Uses real weight and balance for the plastic, walls and infill. The user can play with the same model by hand in the viewer's Try it mode. For strength and bending use stress_test.",
       schema: z.object({
         ...sourceShape,
         test: z.enum(["stand", "tip", "push", "drop"]),
@@ -684,7 +684,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       } else if (volumeRatio > 1.3) {
         lines.push("Note: some inner corners and narrow gaps are filled in the simplified shape used for contacts. That matters for things that go inside the part, less for how it stands.");
       }
-      if (viewerUrl) lines.push(`Try it by hand (Table mode): ${viewerUrl}`);
+      if (viewerUrl) lines.push(`Try it by hand (Try it mode): ${viewerUrl}`);
       const png = renderMeshPng(tableScene(held.length > 0 ? mergeMeshes([model.mesh, ...held.map((o) => o.mesh)]) : model.mesh, pose), { projection: "perspective", width: args.width ?? 800, height: args.height ?? 600 });
       return { content: [image(png), text(lines.join("\n\n"))] };
     }),
