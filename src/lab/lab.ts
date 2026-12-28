@@ -53,6 +53,11 @@ export class Lab {
     return entry.setup;
   }
 
+  /** The setup a version has, if it was given one yet. Unlike setup(), looking does not give it today's. */
+  existingSetup(version: number): StressSetup | undefined {
+    return this.entries.get(version)?.setup;
+  }
+
   /** True once someone has set up a test, as opposed to the untouched default. */
   get hasEditedSetup(): boolean {
     return this.lastEdited !== undefined;

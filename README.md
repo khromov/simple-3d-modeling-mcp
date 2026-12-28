@@ -94,7 +94,7 @@ Requires Node.js 22, 24 or 26 (LTS), or Bun 1.5.0 or newer. To run it on Bun, us
 | `show_with_model` | Shows other OpenSCAD objects together with the model, such as a phone in its case, and checks whether they fit and can go on the viewer's table |
 | `physics_test` | Puts the model on a simulated table: does it stand, how far can it be tilted, how hard can it be pushed, how does it land when dropped |
 | `stress_test` | Simulates a load on the 3D-printed part: safety factor, bending, sag over days to years, and a picture of the bent part |
-| `stress_setup` | Reads the force test the user set up in the viewer, the last result, and the supported plastics |
+| `stress_setup` | Reads the force test the user set up in the viewer, the last result, and the supported plastics. Also lists the earlier versions of the model and reads the code of one, to go back to it. |
 | `validate` | Fast check for syntax errors, failed `assert()`s and unknown variables |
 | `open_viewer` | Open the interactive 3D viewer in the browser |
 | `switch_viewer_tab` | Switch the viewer to its Model, Try it or Stress tab. It never changes tabs on its own. |

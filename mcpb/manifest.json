@@ -85,7 +85,7 @@
     },
     {
       "name": "stress_setup",
-      "description": "Read the force test the user set up in the viewer, and the supported plastics"
+      "description": "Read the force test the user set up in the viewer, the supported plastics, and the code of earlier versions"
     },
     {
       "name": "validate",
