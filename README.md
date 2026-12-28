@@ -148,6 +148,8 @@ A rigid-body simulation ([Rapier](https://rapier.rs)) of your model on a wooden 
 
 Objects the AI added with `show_with_model` are here too: a phone in its case moves with the case and adds its weight, while loose objects can be picked up. **Reset objects** stands everything up again where it started.
 
+With the viewer open in several browsers, they all have the same things on the table: what is added, copied or removed in one shows up in the others. Moving things does not, as each browser runs its own simulation.
+
 Holes and inner corners are slightly filled in for contacts (about 1 mm, more in awkward spots), so playing on the table does not tell you whether two parts fit together. `show_with_model` does: it compares the exact shapes. Friction (0.3 for plastic on wood) and bounciness are typical values, and it does not tell you whether a part survives a fall.
 
 ### Stress

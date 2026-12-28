@@ -6,6 +6,7 @@
  */
 
 import type { MassProperties, StressSetup, StressStatus } from "../../../src/lab/types.js";
+import type { TableChange, TableContents } from "../../../src/physics/table-contents.js";
 
 export interface HistoryEntry {
   version: number;
@@ -56,8 +57,14 @@ export interface ShowMode {
   mode: "model" | "table" | "stress";
 }
 
+/** What is on the table of the Try it tab: sent to a page that connects, and to all when a page or the AI changes it. */
+export interface TableMessage {
+  type: "table";
+  contents: TableContents;
+}
+
 export type LabMessage = StressSetupMessage | StressStatusMessage | ShowMode;
-export type ServerMessage = ModelUpdate | ModelHistory | LabMessage;
+export type ServerMessage = ModelUpdate | ModelHistory | TableMessage | LabMessage;
 
 /** GET /source/:version (404 when the version has none); ModelSource in src/viewer/viewer-state.ts. */
 export interface ModelSource {
@@ -72,4 +79,10 @@ export interface ModelSource {
 export interface RequestModel {
   type: "request-model";
   version: number;
+}
+
+/** Something was added to the table, taken off it, or it was cleared. The answer is a TableMessage to every page. */
+export interface ChangeTable {
+  type: "table-change";
+  change: TableChange;
 }

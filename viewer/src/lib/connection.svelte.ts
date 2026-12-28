@@ -1,5 +1,6 @@
 import type { StressSetup, StressStatus } from "../../../src/lab/types.js";
-import type { HistoryEntry, ModelUpdate, RequestModel, ServerMessage, ShowMode } from "./protocol.js";
+import { changeTable, NEW_TABLE, type TableChange, type TableContents } from "../../../src/physics/table-contents.js";
+import type { ChangeTable, HistoryEntry, ModelUpdate, RequestModel, ServerMessage, ShowMode } from "./protocol.js";
 
 export type ConnectionStatus = "connecting" | "connected" | "disconnected";
 
@@ -15,6 +16,9 @@ export class ViewerConnection {
   stressSetup = $state.raw<{ version: number; setup: StressSetup } | null>(null);
   /** The latest status per version: another page may be testing another one. */
   stressStatuses = $state.raw<ReadonlyMap<number, StressStatus>>(new Map());
+
+  /** What is on the table of the Try it tab, in this page and every other one. */
+  table = $state.raw<TableContents>(NEW_TABLE);
 
   readonly #onUpdate: (update: ModelUpdate) => void;
   readonly #onShowMode: (mode: ShowMode["mode"]) => void;
@@ -52,6 +56,16 @@ export class ViewerConnection {
     this.#ws.send(JSON.stringify(msg));
   }
 
+  /** Changes the table in every page. Without a connection, only in this one until the server is back. */
+  changeTable(change: TableChange): void {
+    if (this.#ws?.readyState === WebSocket.OPEN) {
+      const msg: ChangeTable = { type: "table-change", change };
+      this.#ws.send(JSON.stringify(msg));
+    } else {
+      this.table = changeTable(this.table, change);
+    }
+  }
+
   close(): void {
     this.#closed = true;
     clearTimeout(this.#retry);
@@ -75,6 +89,8 @@ export class ViewerConnection {
         ? this.history.map((h) => (h.version === version ? { ...h, title } : h))
         : [...this.history, { version, title, timestamp }];
       this.#onUpdate(msg);
+    } else if (msg.type === "table") {
+      this.table = msg.contents;
     } else if (msg.type === "stress-setup") {
       this.stressSetup = { version: msg.version, setup: msg.setup };
     } else if (msg.type === "stress-status") {

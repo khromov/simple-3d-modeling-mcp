@@ -16,8 +16,9 @@
   import type { ShownObject } from "../lib/objects.js";
   import type { ModelUpdate } from "../lib/protocol.js";
   import { SetupSync } from "../stress/setup-sync.js";
+  import { MAX_THINGS } from "../../../src/physics/table-contents.js";
   import AddThings from "./AddThings.svelte";
-  import { EMPTY, MAX_THINGS, TablePlay, type Print, type Snapshot, type Tool } from "./play.js";
+  import { EMPTY, TablePlay, type Print, type Snapshot, type Tool } from "./play.js";
   import PushTest from "./PushTest.svelte";
   import { formatGrams, formatNewtons } from "./pushing.js";
   import TableToolbar from "./TableToolbar.svelte";
@@ -43,6 +44,8 @@
       label.hidden = at === null;
       if (at) label.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px) translate(-50%, -190%)`;
     },
+    (change) => connection.changeTable(change),
+    (version) => connection.history.find((h) => h.version === version)?.title ?? `Version ${version}`,
   );
   $effect(() => () => play.dispose());
   $effect(() => play.stage.setTheme(dark));
@@ -103,6 +106,11 @@
       if (request === latest) failure = e instanceof Error ? e.message : String(e);
     }
   }
+  // Before the first version: it brings along what is on the table in other pages.
+  $effect(() => {
+    const contents = connection.table;
+    untrack(() => void play.arrange(contents));
+  });
   $effect(() => {
     const shown = model;
     untrack(() => void follow(shown));
@@ -192,14 +200,14 @@
     ondrop={(id) => play.drop(id)}
     onduplicate={(id) => play.duplicate(id)}
     onremove={(id) => play.remove(id)}
-    onstartover={() => void play.startOver()}
+    onstartover={() => play.startOver()}
   />
   <AddThings
     history={connection.history}
     current={model.info.version}
     full={table.things.length >= MAX_THINGS}
-    onversion={(version, title) => void play.addCopy(version, title)}
-    onobject={(kind) => void play.addObject(kind)}
+    onversion={(version) => play.addCopy(version)}
+    onobject={(kind) => play.addObject(kind)}
   />
   <PushTest things={table.things} {chosen} push={table.push} onpush={(from, height) => chosen && play.pushFrom(chosen.id, from, height)} />
   <Section title="Print">

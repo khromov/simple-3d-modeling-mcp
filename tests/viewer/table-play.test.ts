@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { Mesh } from "../../src/geometry/mesh.js";
 import { DEFAULT_PRINT } from "../../src/lab/materials.js";
 import type { MassProperties, PrintSettings } from "../../src/lab/types.js";
+import { changeTable, NEW_TABLE, withNewObjects, type TableContents } from "../../src/physics/table-contents.js";
 import { encodeViewerMesh } from "../../src/viewer/viewer-server.js";
 import { getMass, getObjectMass } from "../../viewer/src/lib/api.js";
 import { decodeViewerMesh, type ViewerMesh } from "../../viewer/src/lib/mesh.js";
@@ -18,7 +19,7 @@ import { box } from "../helpers/meshes.js";
 import { solidMass } from "../physics/shapes.js";
 
 /** The page's frame loop, which the stage drives: run by hand here. Returns whether anything moved. */
-const stage = vi.hoisted(() => ({ frame: (_seconds: number): boolean => false }));
+const stage = vi.hoisted(() => ({ frame: (_seconds: number): boolean => false, resets: 0 }));
 
 vi.mock("../../viewer/src/table/stage.js", () => ({
   TableStage: class {
@@ -38,7 +39,9 @@ vi.mock("../../viewer/src/table/stage.js", () => ({
     setArrow() {}
     setRing() {}
     frame() {}
-    resetView() {}
+    resetView() {
+      stage.resets++;
+    }
     dispose() {}
     pick() {
       return null;
@@ -98,8 +101,23 @@ const shown = (version: number, objects: ShownObject[] = [], revision = 0): Show
 describe("the table of the Try it tab", () => {
   let play: TablePlay;
   let last: Snapshot;
-  /** Lets the snapshot that is queued after every change arrive. */
+  /** The server's part: every change comes back to all pages, which then arrange their tables. */
+  let contents: TableContents;
+  let pages: TablePlay[];
+  let arranging: Promise<unknown>;
+  const tell = (next: TableContents) => {
+    contents = next;
+    arranging = Promise.all([arranging, ...pages.map((page) => page.arrange(next))]);
+  };
+  const openPage = (emit: (snapshot: Snapshot) => void) => {
+    const page = new TablePlay(emit, () => {}, (change) => tell(changeTable(contents, change)), (version) => `v${version}`);
+    pages.push(page);
+    void page.arrange(contents);
+    return page;
+  };
+  /** Lets the table follow, and the snapshot that is queued after every change arrive. */
   const settled = async () => {
+    await arranging;
     await new Promise((resolve) => setTimeout(resolve, 0));
     return last;
   };
@@ -115,10 +133,13 @@ describe("the table of the Try it tab", () => {
       const bytes = encodeViewerMesh({ mesh: meshes[Number(/^\/mesh\/(\d+)$/.exec(path)![1])] });
       return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
     });
-    play = new TablePlay((snapshot) => (last = snapshot), () => {});
+    contents = NEW_TABLE;
+    pages = [];
+    arranging = Promise.resolve();
+    play = openPage((snapshot) => (last = snapshot));
   });
   afterEach(() => {
-    play.dispose();
+    for (const page of pages) page.dispose();
     vi.unstubAllGlobals();
   });
 
@@ -167,7 +188,7 @@ describe("the table of the Try it tab", () => {
     const phone = object("Phone", lidMesh, true, 0.185);
     await play.follow(shown(1, [phone], 1), print());
     // From the history: versions come alone there.
-    await play.addCopy(2, "v2");
+    play.addCopy(2);
     expect((await things()).map((t) => t.holds)).toEqual([["Phone"], []]);
     await play.follow(shown(2, [phone], 1), print());
     const held = (await things()).find((t) => t.holds.length > 0);
@@ -180,7 +201,8 @@ describe("the table of the Try it tab", () => {
 
   it("does not work out the shape again for a version that holds nothing and was on the table as a copy", async () => {
     await play.follow(shown(1), print());
-    await play.addCopy(2, "v2");
+    play.addCopy(2);
+    await settled();
     const before = shapes.built;
     await play.follow(shown(2), print());
     expect(shapes.built).toBe(before);
@@ -213,5 +235,104 @@ describe("the table of the Try it tab", () => {
     await play.follow(shown(1, [object("Coin", coinMesh, false, 0.007)], 3), print());
     expect((await settled()).problem).toBeNull();
     expect((await things()).map((t) => t.name)).toEqual(["v1", "Coin"]);
+  });
+
+  describe("shared by several pages", () => {
+    let other: Snapshot;
+    const names = (snapshot: Snapshot) => snapshot.things.map((t) => (t.version === undefined ? t.name : `v${t.version}`)).sort();
+    const coins = [object("Coin", coinMesh, false, 0.007), object("Pin", box([90, 0, 0], [95, 5, 5]), false, 0.001)];
+
+    it("puts what one page adds on the table in all of them, and in one that opens later", async () => {
+      const second = openPage((snapshot) => (other = snapshot));
+      await Promise.all([play.follow(shown(1), print()), second.follow(shown(1), print())]);
+      play.addObject("mug");
+      play.addCopy(2);
+      second.addObject("phone");
+      await settled();
+      expect(names(last)).toEqual(["Mug", "Phone", "v1", "v2"]);
+      expect(names(other)).toEqual(names(last));
+      let later!: Snapshot;
+      const third = openPage((snapshot) => (later = snapshot));
+      await third.follow(shown(1), print());
+      await settled();
+      expect(names(later)).toEqual(names(last));
+      // Each page selects what was added in it, and leaves the choice alone otherwise.
+      const chosen = (s: Snapshot) => s.things.find((t) => t.id === s.selected)?.name;
+      expect([chosen(last), chosen(other), chosen(later)]).toEqual(["v2", "Phone", "v1"]);
+    });
+
+    it("takes things off, copies and clears in every page", async () => {
+      const second = openPage((snapshot) => (other = snapshot));
+      await Promise.all([play.follow(shown(1, coins, 1), print()), second.follow(shown(1, coins, 1), print())]);
+      await settled();
+      expect(names(other)).toEqual(["Coin", "Pin", "v1"]);
+      const id = (s: Snapshot, name: string) => s.things.find((t) => t.name === name)!.id;
+      play.duplicate(id(last, "Coin"));
+      second.remove(id(other, "Pin"));
+      await settled();
+      expect(names(last)).toEqual(["Coin", "Coin", "v1"]);
+      expect(names(other)).toEqual(names(last));
+      // What was taken off stays off when the next version keeps the objects.
+      await Promise.all([play.follow(shown(2, coins, 1), print()), second.follow(shown(2, coins, 1), print())]);
+      await settled();
+      expect(names(last)).toEqual(["Coin", "Coin", "v2"]);
+      play.addObject("book");
+      second.startOver();
+      await settled();
+      expect(names(last)).toEqual(["Coin", "Pin", "v2"]);
+      expect(names(other)).toEqual(names(last));
+    });
+
+    it("swaps every copy of the version on show for the next one, and no copy of another version", async () => {
+      await play.follow(shown(1), print());
+      play.addCopy();
+      play.addCopy(2);
+      await settled();
+      await play.follow(shown(2), print());
+      expect(names(last)).toEqual(["v2", "v2", "v2"]);
+      await play.follow(shown(1), print());
+      await settled();
+      expect(names(last)).toEqual(["v1", "v1", "v2"]);
+    });
+
+    it("puts the AI's objects down once there is room for them", async () => {
+      await play.follow(shown(1), print());
+      for (let i = 0; i < 19; i++) play.addObject("phone");
+      await settled();
+      expect(last.things).toHaveLength(20);
+      tell(withNewObjects(contents));
+      await play.follow(shown(1, coins, 1), print());
+      expect((await settled()).problem).toBe("The table is full: 20 things at most. Remove 2 to make room for Coin, Pin.");
+      play.remove(last.things.find((t) => t.kind === "phone")!.id);
+      expect((await settled()).problem).toBe("The table is full: 20 things at most. Remove one to make room for Pin.");
+      expect(names(last)).toContain("Coin");
+      play.remove(last.things.find((t) => t.kind === "phone")!.id);
+      expect((await settled()).problem).toBeNull();
+      expect(names(last)).toContain("Pin");
+      expect(last.things).toHaveLength(20);
+    });
+
+    it("puts nothing down twice when changes arrive faster than the table follows", async () => {
+      stage.resets = 0;
+      const following = play.follow(shown(1, coins, 1), print());
+      play.addObject("mug");
+      play.addCopy(2);
+      play.addObject("book");
+      await following;
+      play.addObject("weight");
+      play.startOver();
+      play.addObject("mug");
+      await settled();
+      expect(names(last)).toEqual(["Coin", "Mug", "Pin", "v1"]);
+      expect(stage.resets).toBe(1); // cleared once, although the mug came before that was done
+    });
+
+    it("shows an empty table when everything had been taken off before the page opened", async () => {
+      tell(changeTable(contents, { type: "remove", id: "model" }));
+      await play.follow(shown(1), print());
+      expect(await settled()).toMatchObject({ things: [], ready: true, problem: null });
+      play.addObject("mug");
+      expect(names(await settled())).toEqual(["Mug"]);
+    });
   });
 });

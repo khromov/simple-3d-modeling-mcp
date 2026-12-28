@@ -4,7 +4,8 @@
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Section from "../components/Section.svelte";
-  import { MAX_THINGS, type ThingInfo } from "./play.js";
+  import { MAX_THINGS } from "../../../src/physics/table-contents.js";
+  import type { ThingInfo } from "./play.js";
   import { formatGrams } from "./pushing.js";
 
   interface Props {

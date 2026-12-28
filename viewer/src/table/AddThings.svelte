@@ -13,7 +13,7 @@
     /** The version the viewer is showing. */
     current: number;
     full: boolean;
-    onversion: (version: number, title: string) => void;
+    onversion: (version: number) => void;
     onobject: (kind: ObjectKind) => void;
   }
 
@@ -33,7 +33,7 @@
 
   function add() {
     const entry = history.find((h) => h.version === version);
-    if (entry) onversion(entry.version, entry.title);
+    if (entry) onversion(entry.version);
   }
 </script>
 
