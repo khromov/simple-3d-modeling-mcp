@@ -3,6 +3,7 @@ import { computeStats } from "../../src/geometry/stats.js";
 import type { Mesh } from "../../src/geometry/mesh.js";
 import type { MassProperties } from "../../src/lab/types.js";
 import { loadRapier } from "../../src/physics/rapier.js";
+import { describePush } from "../../src/physics/report.js";
 import { directionName, tableScene, testDrop, testPush, testStand, testTip, type PhysicsModel } from "../../src/physics/tests.js";
 import { buildCollisionShape, GRAVITY, type Rapier } from "../../src/physics/world.js";
 import { box, cylinder, merge } from "../helpers/meshes.js";
@@ -127,6 +128,16 @@ describe("push", () => {
     const tip = testPush(R, tall, { direction: 180, height: 75 });
     expect(tip.motion).toBe("tips");
     expect(tip.newtons / ((tall.mass.mass * GRAVITY * 10) / 75 / 1000)).toBeCloseTo(1, 1);
+  });
+});
+
+describe("the wording", () => {
+  it("gives the weight of a push under a gram, not 0 g", () => {
+    const push = (newtons: number) => describePush({ direction: 0, height: 10, motion: "tips", newtons, pose: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } });
+    expect(push(0.00099)).toBe("Pushed toward the right (+X), 10 mm above the table: tips over at 0.00099 N (like the weight of 0.10 g).");
+    expect(push(0.05)).toContain("like the weight of 5.1 g");
+    expect(push(0.5)).toContain("like the weight of 51 g");
+    expect(push(25)).toContain("like the weight of 2.5 kg");
   });
 });
 

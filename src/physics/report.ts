@@ -7,7 +7,9 @@ const degrees = (v: number) => `${v < 10 ? v.toFixed(1) : Math.round(v)}°`;
 
 function force(newtons: number): string {
   const grams = (newtons / 9.81) * 1000;
-  return `${newtons.toPrecision(2)} N (like the weight of ${grams >= 1000 ? `${(grams / 1000).toFixed(1)} kg` : `${Math.round(grams)} g`})`;
+  // Light parts give way at well under a gram: rounded to whole grams that would read "0 g".
+  const weight = grams >= 1000 ? `${(grams / 1000).toFixed(1)} kg` : `${grams >= 10 ? Math.round(grams) : grams.toPrecision(2)} g`;
+  return `${newtons.toPrecision(2)} N (like the weight of ${weight})`;
 }
 
 export function describeStand(r: StandResult): string {
