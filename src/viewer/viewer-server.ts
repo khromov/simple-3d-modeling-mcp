@@ -16,9 +16,13 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { platform, tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
+import { StressService } from "../fea/stress-service.js";
 import { isDefaultColor } from "../geometry/mesh.js";
+import { Lab } from "../lab/lab.js";
+import { massOf, type PlacedObject } from "../lab/objects.js";
 import { VIEWER_UI_DIR } from "../paths.js";
 import { write3mf, writeBinaryStl } from "../geometry/writers.js";
+import { handleLab } from "./lab-routes.js";
 import { ViewerState, type AddVersionInput, type ModelVersion } from "./viewer-state.js";
 
 const SLICERS: Record<string, { mac: string; win: string; linux: string }> = {
@@ -57,7 +61,7 @@ function modelFile(model: ModelVersion, fmt: "3mf" | "stl"): Uint8Array {
 }
 
 /** Binary mesh for the viewer: "S3DM", version, triangle count, flags, positions (f32×9n), colours (u8×4n, A=0 → default). */
-export function encodeViewerMesh(model: ModelVersion): Buffer {
+export function encodeViewerMesh(model: Pick<ModelVersion, "mesh">): Buffer {
   const { positions: p, indices: idx, colors } = model.mesh;
   const n = idx.length / 3;
   const hasColors = !!colors;
@@ -93,8 +97,9 @@ function safeFileName(title: string): string {
   return (title || "model").replace(/[^A-Za-z0-9 _.-]+/g, "").trim().replace(/\s+/g, "-").slice(0, 60) || "model";
 }
 
+// 'wasm-unsafe-eval' lets the page compile WebAssembly (the Rapier physics engine); it does not allow eval() of scripts.
 const PAGE_CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; img-src 'self' data:";
+  "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; img-src 'self' data:";
 
 const CONTENT_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -132,10 +137,15 @@ async function listUiFiles(dir: string, prefix = ""): Promise<Map<string, string
   return files;
 }
 
+/** The tabs of the page; "table" is labelled Try it. */
+export type ViewerTab = "model" | "table" | "stress";
+
 export interface ViewerServerOptions {
   maxVersions?: number;
   /** Directory of the built viewer page (default: dist/viewer-ui in this package). */
   uiDir?: string;
+  /** Force simulator state (default: one with its own solver worker). */
+  lab?: Lab;
 }
 
 export class ViewerServer {
@@ -148,16 +158,28 @@ export class ViewerServer {
   private readonly _uiDir: string;
   private _uiFiles: Promise<Map<string, string>> | null = null;
   private readonly _uiCache = new Map<string, Buffer>();
+  /** The version a page asked for last; undefined while pages follow the newest. */
+  private _selected: number | undefined;
+  /** A tab asked for while no page was connected; the next page to connect starts there. */
+  private _pendingTab: ViewerTab | undefined;
   readonly state: ViewerState;
+  readonly lab: Lab;
 
   constructor(opts: ViewerServerOptions | number = {}) {
     const o = typeof opts === "number" ? { maxVersions: opts } : opts;
     this.state = new ViewerState(o.maxVersions ?? 30);
     this._uiDir = o.uiDir ?? VIEWER_UI_DIR;
+    this.lab = o.lab ?? new Lab(new StressService());
+    this.lab.onMessage = (message) => this.broadcast(JSON.stringify(message));
   }
 
   get isRunning(): boolean {
     return this._server !== null && this._server.listening;
+  }
+
+  /** The version the user is looking at: the one picked from the history, else the newest. */
+  get focused(): ModelVersion | undefined {
+    return (this._selected !== undefined ? this.state.getVersion(this._selected) : undefined) ?? this.state.latest;
   }
 
   get url(): string | null {
@@ -225,9 +247,21 @@ export class ViewerServer {
 
     if (req.method === "GET" && (await this.serveUi(path, res))) return;
 
-    let m = /^\/mesh\/(\d+)$/.exec(path);
+    if (path.startsWith("/lab/")) {
+      if (req.method !== "GET" && !this.allowedOrigin(req.headers.origin)) {
+        res.writeHead(403);
+        res.end("Forbidden");
+        return;
+      }
+      if (!(await handleLab(req, res, path, this.lab, (version) => this.state.getVersion(version)))) this.notFound(res);
+      return;
+    }
+
+    // The model, or with a second number one of the objects shown with it.
+    let m = /^\/mesh\/(\d+)(?:\/(\d+))?$/.exec(path);
     if (req.method === "GET" && m) {
-      const model = this.state.getVersion(Number(m[1]));
+      const version = this.state.getVersion(Number(m[1]));
+      const model = m[2] === undefined ? version : version?.objects[Number(m[2])];
       if (!model) return this.notFound(res);
       res.writeHead(200, { "Content-Type": "application/octet-stream", "Cache-Control": "no-cache" });
       res.end(encodeViewerMesh(model));
@@ -341,7 +375,15 @@ export class ViewerServer {
       timestamp: model.timestamp,
       is2D: model.is2D,
       stats: model.stats,
+      objects: model.objects.map((o) => ({ name: o.name, color: o.color, held: o.held, printed: o.grams === undefined, mass: massOf(o, this.lab.setup(model.version).print) })),
+      objectsRevision: model.objectsRevision,
     });
+  }
+
+  /** Replaces the objects shown with a version and tells connected viewers. */
+  setObjects(entry: ModelVersion, objects: PlacedObject[]): void {
+    this.state.setObjects(entry, objects);
+    this.broadcast(this.updateMessage(entry));
   }
 
   private onConnection(ws: WebSocket): void {
@@ -350,13 +392,23 @@ export class ViewerServer {
     ws.on("error", () => this._clients.delete(ws));
     ws.send(JSON.stringify({ type: "model-history", versions: this.state.getHistory() }));
     const latest = this.state.latest;
-    if (latest) ws.send(this.updateMessage(latest));
+    if (latest) {
+      this._selected = undefined; // a page that opens or reloads starts at the newest version
+      this.sendModel(ws, latest);
+    }
+    if (this._pendingTab) {
+      ws.send(JSON.stringify({ type: "show-mode", mode: this._pendingTab }));
+      this._pendingTab = undefined;
+    }
     ws.on("message", (data) => {
       try {
         const msg = JSON.parse(data.toString());
         if (msg.type === "request-model" && typeof msg.version === "number") {
           const model = this.state.getVersion(msg.version);
-          if (model) ws.send(this.updateMessage(model));
+          if (model) {
+            this._selected = model.version;
+            this.sendModel(ws, model);
+          }
         }
       } catch {
         // ignore malformed messages
@@ -364,20 +416,44 @@ export class ViewerServer {
     });
   }
 
+  /** A model and the state of its force test, for a page that just opened or switched versions. */
+  private sendModel(ws: WebSocket, model: ModelVersion): void {
+    ws.send(this.updateMessage(model));
+    // A page that lost its connection missed what the AI changed meanwhile.
+    ws.send(JSON.stringify({ type: "stress-setup", version: model.version, setup: this.lab.setup(model.version) }));
+    ws.send(JSON.stringify({ type: "stress-status", version: model.version, status: this.lab.status(model.version) }));
+  }
+
   /** Records a model version and notifies connected viewers. */
   pushModel(input: AddVersionInput): ModelVersion {
     const { entry, added } = this.state.addVersion(input);
     const msg = this.updateMessage(entry);
     if (added || input.title) {
-      for (const client of this._clients) {
-        try {
-          client.send(msg);
-        } catch {
-          // client went away
-        }
-      }
+      this._selected = undefined; // pages jump to this version
+      this.broadcast(msg);
     }
     return entry;
+  }
+
+  /**
+   * Switches connected pages to a tab. Without one, the next page to connect
+   * starts there. Returns whether there was a page to switch.
+   */
+  showTab(tab: ViewerTab): boolean {
+    const connected = this._clients.size > 0;
+    this._pendingTab = connected ? undefined : tab;
+    if (connected) this.broadcast(JSON.stringify({ type: "show-mode", mode: tab }));
+    return connected;
+  }
+
+  private broadcast(message: string): void {
+    for (const client of this._clients) {
+      try {
+        client.send(message);
+      } catch {
+        // client went away
+      }
+    }
   }
 
   async stop(): Promise<void> {
@@ -389,6 +465,7 @@ export class ViewerServer {
       }
     }
     this._clients.clear();
+    await this.lab.dispose();
     if (this._wss) {
       this._wss.close();
       this._wss = null;

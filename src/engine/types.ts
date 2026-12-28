@@ -19,6 +19,8 @@ export interface PreparedSource {
   deps: SourceFile[];
   /** Content hash of code + path + deps; used as part of cache keys. */
   hash: string;
+  /** Generated files placed next to the main one, for import(). */
+  files?: { name: string; data: Uint8Array }[];
 }
 
 export interface EngineLog {

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="data:," />
+    <title>Sketchpad 3D trailer</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0c0c0c; color: #eee; font: 14px/1.4 "IBM Plex Mono", monospace; }
+      body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+      canvas { width: min(100vw, calc((100vh - 60px) * 16 / 9)); aspect-ratio: 16 / 9; display: block; }
+      #bar { display: flex; gap: 12px; align-items: center; width: min(96vw, 1200px); }
+      #bar input { flex: 1; }
+      .recording #bar { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="film" width="1920" height="1080"></canvas>
+    <div id="bar">
+      <button id="play">Play</button>
+      <input id="seek" type="range" min="0" max="40" step="0.01" value="0" />
+      <span id="time">0.00</span>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

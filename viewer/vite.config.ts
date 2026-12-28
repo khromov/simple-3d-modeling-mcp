@@ -69,6 +69,7 @@ function sampleViewerServer(): Plugin {
             "/source/": api,
             "/model/": api,
             "/open-in-slicer/": api,
+            "/lab/": api,
           },
         },
       };
@@ -88,8 +89,9 @@ export default defineConfig({
     // tsc compiles the server into dist/; src/viewer already owns dist/viewer.
     outDir: "../dist/viewer-ui",
     emptyOutDir: true,
-    // three.js is most of the bundle; it is served from localhost, so size matters little.
-    chunkSizeWarningLimit: 1024,
+    // three.js is most of the page and Rapier (WebAssembly inside) most of the Table mode, which loads
+    // on demand. Everything is served from localhost, so size matters little.
+    chunkSizeWarningLimit: 5000,
     reportCompressedSize: false,
     // License texts of everything bundled (three.js, Svelte, …), shipped next to the page.
     license: { fileName: "THIRD-PARTY-LICENSES.md" },

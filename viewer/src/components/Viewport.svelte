@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ViewerMesh } from "../lib/mesh.js";
+  import type { ShownObject } from "../lib/objects.js";
   import { ViewerScene } from "../lib/scene.js";
   import Controls from "./Controls.svelte";
   import Logo from "./Logo.svelte";
@@ -7,11 +8,13 @@
   interface Props {
     /** The model to show; null until the first one arrives. */
     mesh: ViewerMesh | null;
+    /** Other objects shown with it. */
+    objects: ShownObject[];
     dark: boolean;
     modelColor: string;
   }
 
-  let { mesh, dark, modelColor }: Props = $props();
+  let { mesh, objects, dark, modelColor }: Props = $props();
 
   let edges = $state(true);
   let wireframe = $state(false);
@@ -31,6 +34,7 @@
   $effect(() => {
     if (mesh) scene.load(mesh);
   });
+  $effect(() => scene.setObjects(mesh ? objects.map((o) => o.mesh) : []));
 </script>
 
 <div class="viewport" {@attach (container) => scene.mount(container)}>

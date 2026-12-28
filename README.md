@@ -2,12 +2,12 @@
 
 [![npm version](https://img.shields.io/npm/v/sketchpad-3d-model-mcp)](https://www.npmjs.com/package/sketchpad-3d-model-mcp)
 [![npm provenance](https://img.shields.io/badge/npm-provenance-blue)](https://www.npmjs.com/package/sketchpad-3d-model-mcp#provenance)
-[![CI](https://github.com/khromov/simple-3d-modeling-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/khromov/simple-3d-modeling-mcp/actions/workflows/ci.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/khromov/simple-3d-modeling-mcp/badge)](https://scorecard.dev/viewer/?uri=github.com/khromov/simple-3d-modeling-mcp)
-[![CodeQL](https://github.com/khromov/simple-3d-modeling-mcp/actions/workflows/codeql.yml/badge.svg)](https://github.com/khromov/simple-3d-modeling-mcp/actions/workflows/codeql.yml)
+[![CI](https://github.com/khromov/sketchpad-3d-model-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/khromov/sketchpad-3d-model-mcp/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/khromov/sketchpad-3d-model-mcp/badge)](https://scorecard.dev/viewer/?uri=github.com/khromov/sketchpad-3d-model-mcp)
+[![CodeQL](https://github.com/khromov/sketchpad-3d-model-mcp/actions/workflows/codeql.yml/badge.svg)](https://github.com/khromov/sketchpad-3d-model-mcp/actions/workflows/codeql.yml)
 [![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-green.svg)](https://opensource.org/licenses/GPL-2.0)
 
-[![Install with Claude Desktop](https://img.shields.io/badge/Install%20with-Claude%20Desktop-orange?style=for-the-badge&logo=claude)](https://github.com/khromov/simple-3d-modeling-mcp/releases/latest/download/sketchpad-3d.mcpb)
+[![Install with Claude Desktop](https://img.shields.io/badge/Install%20with-Claude%20Desktop-orange?style=for-the-badge&logo=claude)](https://github.com/khromov/sketchpad-3d-model-mcp/releases/latest/download/sketchpad-3d.mcpb)
 
 An MCP (Model Context Protocol) server that lets anyone create, iterate on, and export 3D models through natural conversation with an LLM. Works with **any MCP-compatible client** — Claude, ChatGPT, Codex, and more. **Zero setup** — OpenSCAD is bundled via WebAssembly, together with the BOSL2 library and fonts.
 
@@ -22,6 +22,9 @@ Published on npm as `sketchpad-3d-model-mcp` (formerly `@khromov/simple-3d-model
 - **Multi-view grids** — labelled front / right / top (orthographic) + perspective views in one image.
 - **Turntable animations** — 360° animated previews for the user.
 - **Colours** — `color()` shows up in previews, the viewer and 3MF exports. Previews also show transparency, as in `color("red", 0.3)`.
+- **Will it hold?** — simulate a load on the printed part: where it bends, whether it breaks, and how much it sags after months or years. Knows PLA, PETG, ABS, ASA, PC and nylon, walls, infill and print direction.
+- **Will it stand?** — put the model on a simulated wooden table to see if it stands, tips, slides or falls. Play with it by hand, together with a phone, a mug, a book or a 1 kg weight.
+- **Does it fit?** — the AI can put other objects with your model, like a phone inside the case it designs, and measures whether they collide.
 - **BOSL2 and `text()`** — `include <BOSL2/std.scad>` and `text("…")` work out of the box.
 - **Live browser viewer** — rotate/zoom/pan, model history, dimensions, STL/3MF download, open in your slicer. Runs locally, works offline.
 - **Real files** — export STL, 3MF, OBJ, OFF (and SVG/DXF for 2D designs) to a folder you choose; save and render `.scad` files with relative `include`/`use`.
@@ -32,7 +35,7 @@ This server speaks the standard [Model Context Protocol](https://modelcontextpro
 
 ### Claude Desktop
 
-**Easiest:** download [sketchpad-3d.mcpb](https://github.com/khromov/simple-3d-modeling-mcp/releases/latest/download/sketchpad-3d.mcpb) and double-click it. The extension settings let you pick the export folder or turn off the automatic browser viewer.
+**Easiest:** download [sketchpad-3d.mcpb](https://github.com/khromov/sketchpad-3d-model-mcp/releases/latest/download/sketchpad-3d.mcpb) and double-click it. The extension settings let you pick the export folder or turn off the automatic browser viewer.
 
 Or add it to `claude_desktop_config.json` manually:
 
@@ -74,7 +77,7 @@ Any client that supports MCP over stdio can use this server:
 npx -y sketchpad-3d-model-mcp
 ```
 
-Requires Node.js 22, 24 or 26 (LTS).
+Requires Node.js 22, 24 or 26 (LTS), or Bun 1.5.0 or newer. To run it on Bun, use `bunx --bun sketchpad-3d-model-mcp` instead of the `npx` command.
 
 ## Tools
 
@@ -84,8 +87,13 @@ Requires Node.js 22, 24 or 26 (LTS).
 | `render_multiview` | Labelled grid of views (default: front, right, top in orthographic + perspective) |
 | `render_turntable` | 360° turntable animation (animated PNG) |
 | `export` | Export to STL, 3MF (with colours), OBJ, OFF, SVG, DXF or CSG on disk. Never overwrites unless asked. |
+| `show_with_model` | Shows other OpenSCAD objects together with the model, such as a phone in its case, and checks whether they fit |
+| `physics_test` | Puts the model on a simulated table: does it stand, how far can it be tilted, how hard can it be pushed, how does it land when dropped |
+| `stress_test` | Simulates a load on the 3D-printed part: safety factor, bending, sag over days to years, and a picture of the bent part |
+| `stress_setup` | Reads the force test the user set up in the viewer, the last result, and the supported plastics |
 | `validate` | Fast check for syntax errors, failed `assert()`s and unknown variables |
 | `open_viewer` | Open the interactive 3D viewer in the browser |
+| `switch_viewer_tab` | Switch the viewer to its Model, Try it or Stress tab. It never changes tabs on its own. |
 | `save_scad_file` | Save OpenSCAD source to a `.scad` file |
 | `read_scad_file` | Read a `.scad` file |
 | `list_libraries` | Bundled libraries (BOSL2) |
@@ -123,6 +131,33 @@ On the first render an interactive viewer opens in your browser (set `OPENSCAD_A
 - **Themes** — a light "drawing on paper" theme and a dark blueprint theme; follows your OS setting until you pick one
 
 The viewer listens on `127.0.0.1` only and rejects requests from other web pages (Host and Origin checks).
+
+## Physics Lab
+
+The viewer has three modes, switched at the top: **Model**, **Try it** and **Stress**. The AI can run the same tests itself with `physics_test` and `stress_test`. The page stays on the mode you are in, unless you ask the AI to show you another one. Both modes share the print settings (plastic, walls, top/bottom layers, infill, print direction).
+
+### Try it
+
+A rigid-body simulation ([Rapier](https://rapier.rs)) of your model on a wooden table. Weight, balance and inertia are those of the printed part, walls and infill included.
+
+- **Lift, throw, slide** the model, drop it from 20 cm, or knock it off the edge
+- **Copies and other versions** from the history, plus a phone, mug, book and 1 kg weight
+- **Push** with a measured force and see at how many newtons it slides or tips
+
+Objects the AI added with `show_with_model` are here too: a phone in its case moves with the case and adds its weight, while loose objects can be picked up. **Reset objects** stands everything up again where it started.
+
+Holes and inner corners are slightly filled in for contacts (about 1 mm, more in awkward spots), so playing on the table does not tell you whether two parts fit together. `show_with_model` does: it compares the exact shapes. Friction (0.3 for plastic on wood) and bounciness are typical values, and it does not tell you whether a part survives a fall.
+
+### Stress
+
+A finite element simulation of the printed part. Pick what the part is attached to (floor, ceiling, a wall, or a spot you click), click where something presses or hangs on it, run the test, and see the bent part, its weakest spot and a chart of how it sags while the load stays on.
+
+- The part is split into small cells: solid walls and top/bottom layers, softer infill, and weaker bonds between layers
+- Material data comes from data sheets and papers on printed specimens; `src/lab/materials.ts` lists the source of every number and marks the estimates
+- Long-term sag is extrapolated from creep tests that lasted hours to weeks
+- Slits and gaps stay open even when they are narrower than the cells, but their sides cannot push against each other as they would in reality
+
+**Treat the results as estimates.** Real prints vary with temperature, cooling, moisture and age. The simulation assumes small movements, does not cover flexible plastics such as TPU, and is least certain at sharp inner corners and right at supports. Test the real part before trusting it with anything valuable, and never rely on it where someone could get hurt.
 
 ## Exports
 
@@ -172,19 +207,20 @@ OpenSCAD runs as its official WebAssembly build (a pinned nightly snapshot) with
 npm install
 npm run build        # fetches bundled assets (OpenSCAD WASM, fonts, BOSL2), builds the viewer page and compiles TypeScript
 npm test             # unit, engine, renderer, viewer and MCP-level tests
+npm run test:parity  # the same MCP session on Node and on Bun, with every response and exported file compared (needs Bun)
 npm run typecheck    # sources, tests and the viewer (svelte-check)
 npm run dev          # watch mode
 npm run dev:viewer   # viewer UI with hot reload, against sample models
 npm run build:mcpb   # Claude Desktop extension bundle
 ```
 
-`npm run assets` populates `assets/` (git-ignored): OpenSCAD's WebAssembly build and BOSL2, both downloaded at pinned versions and verified against SHA-256 checksums, and DejaVu fonts from the `dejavu-fonts-ttf` package.
+`npm run assets` populates `assets/` (git-ignored): OpenSCAD's WebAssembly build and BOSL2, both downloaded at pinned versions and verified against SHA-256 checksums, DejaVu fonts from the `dejavu-fonts-ttf` package, and the Rapier physics engine from `@dimforge/rapier3d-compat`.
 
 The browser viewer is a Vite + Svelte 5 app in `viewer/` (an npm workspace). `npm run build` bundles it, three.js included, into `dist/viewer-ui`, which the server serves locally.
 
 ### Dev container
 
-`.devcontainer/devcontainer.json` sets up Node 22 and Bun (for the `bun --bun vitest run` suite CI also runs) on Debian, with the Svelte, Vitest and OpenSCAD VS Code extensions. Open the repository in VS Code and choose **Reopen in Container**, or use the [devcontainer CLI](https://github.com/devcontainers/cli):
+`.devcontainer/devcontainer.json` sets up Node 22, Bun (for the `bun --bun vitest run` suite CI also runs) and Claude Code on Debian, with the Svelte, Vitest and OpenSCAD VS Code extensions. Open the repository in VS Code and choose **Reopen in Container**, or use the [devcontainer CLI](https://github.com/devcontainers/cli):
 
 ```bash
 devcontainer up --workspace-folder .
@@ -203,7 +239,7 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 
 ## License
 
-GPL-2.0 (required by the bundled OpenSCAD). Bundled third-party assets keep their own licenses, included alongside them: OpenSCAD's WebAssembly build (GPL, see [openscad/openscad](https://github.com/openscad/openscad)), BOSL2 (BSD-2-Clause), DejaVu fonts (Bitstream Vera / public domain). The viewer page bundles three.js and Svelte (MIT), Lucide icons (ISC) and the Jost and IBM Plex Mono fonts (OFL-1.1); their license texts ship in `dist/viewer-ui/THIRD-PARTY-LICENSES.md`.
+GPL-2.0 (required by the bundled OpenSCAD). Bundled third-party assets keep their own licenses, included alongside them: OpenSCAD's WebAssembly build (GPL, see [openscad/openscad](https://github.com/openscad/openscad)), BOSL2 (BSD-2-Clause), DejaVu fonts (Bitstream Vera / public domain), Rapier (Apache-2.0). The viewer page bundles three.js and Svelte (MIT), Rapier (Apache-2.0), Lucide icons (ISC) and the Jost and IBM Plex Mono fonts (OFL-1.1); their license texts ship in `dist/viewer-ui/THIRD-PARTY-LICENSES.md`.
 
 ## Credits
 

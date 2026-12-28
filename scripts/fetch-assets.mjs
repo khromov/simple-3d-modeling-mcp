@@ -7,6 +7,10 @@
  *   assets/fonts/              DejaVu TTFs (from the dejavu-fonts-ttf devDependency)
  *   assets/libraries/BOSL2/    BOSL2 library (downloaded at a pinned tag, sha256-verified)
  *
+ * and the physics engine the server's own table tests run on:
+ *
+ *   assets/rapier/             Rapier's ES module, WebAssembly included (from the @dimforge/rapier3d-compat devDependency)
+ *
  * The directory is git-ignored and shipped in the npm package / .mcpb bundle.
  * Re-running is cheap: it exits early when assets/manifest.json matches.
  */
@@ -29,15 +33,15 @@ const MANIFEST = join(ASSETS, "manifest.json");
 // The newest day's snapshot can still be rebuilt under the same name (2026.11.12 was, late that
 // day), so pin one that is a few days old.
 const OPENSCAD = {
-  version: "2026.11.12",
-  url: "https://files.openscad.org/snapshots/OpenSCAD-2026.11.12-WebAssembly-web.zip",
-  sha256: "2d9cccd2bda9593a1208a7b5b12a45be72b78eb9a4226ef8d3d3f74a139f733e",
+  version: "2026.12.22",
+  url: "https://files.openscad.org/snapshots/OpenSCAD-2026.12.22-WebAssembly-web.zip",
+  sha256: "f2aa459380d0c1cf8fc20b8f112e71d41ebe1c63d42c7c260ebdb6298f8ad574",
 };
 
 const BOSL2 = {
-  tag: "v2.0.785",
-  url: "https://codeload.github.com/BelfrySCAD/BOSL2/tar.gz/refs/tags/v2.0.785",
-  sha256: "bf3af21a9cdb12afb68baa392c74aaf4cc2430a8d4ac3657da7c95794f8f94bc",
+  tag: "v2.0.794",
+  url: "https://codeload.github.com/BelfrySCAD/BOSL2/tar.gz/refs/tags/v2.0.794",
+  sha256: "419d1115f0f2444d3046e44cec139d70870c5380e5e0d36790129c119c6b1550",
 };
 
 const FONT_FILES = [
@@ -55,6 +59,11 @@ const require = createRequire(import.meta.url);
 const fontPkgDir = dirname(require.resolve("dejavu-fonts-ttf/package.json"));
 const fontVersion = JSON.parse(readFileSync(join(fontPkgDir, "package.json"), "utf8")).version;
 
+// Only this one file is needed at runtime (4 MB); the npm package is 15 MB, so it stays a devDependency.
+// Its "exports" hide package.json and the .mjs, hence the detour over the CommonJS entry point.
+const rapierPkgDir = join(dirname(require.resolve("@dimforge/rapier3d-compat")), "..");
+const rapierVersion = JSON.parse(readFileSync(join(rapierPkgDir, "package.json"), "utf8")).version;
+
 // Checksums too: a pin can change without a new version (a rebuilt snapshot), and existing assets must follow it.
 const wanted = {
   openscad: OPENSCAD.version,
@@ -63,6 +72,7 @@ const wanted = {
   bosl2Sha256: BOSL2.sha256,
   fonts: fontVersion,
   fontFiles: FONT_FILES,
+  rapier: rapierVersion,
 };
 
 if (existsSync(MANIFEST)) {
@@ -85,6 +95,17 @@ mkdirSync(fontsDir, { recursive: true });
 for (const f of FONT_FILES) copyFileSync(join(fontPkgDir, "ttf", f), join(fontsDir, f));
 copyFileSync(join(fontPkgDir, "LICENSE"), join(fontsDir, "LICENSE"));
 console.log(`assets: copied ${FONT_FILES.length} DejaVu fonts (${fontVersion})`);
+
+// --- Rapier ------------------------------------------------------------------
+const rapierDir = join(ASSETS, "rapier");
+mkdirSync(rapierDir, { recursive: true });
+// Without the reference to its source map, which is not shipped.
+writeFileSync(
+  join(rapierDir, "rapier.mjs"),
+  readFileSync(join(rapierPkgDir, "dist", "rapier.mjs"), "utf8").replace(/\n\/\/# sourceMappingURL=.*\s*$/, "\n"),
+);
+copyFileSync(join(rapierPkgDir, "LICENSE"), join(rapierDir, "LICENSE"));
+console.log(`assets: copied Rapier ${rapierVersion}`);
 
 // --- OpenSCAD (WebAssembly) --------------------------------------------------
 const zip = await download("OpenSCAD", OPENSCAD.url, OPENSCAD.sha256);

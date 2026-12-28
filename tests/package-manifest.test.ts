@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Same npm version the release workflow publishes with.
-const npm = ["--yes", "npm@12.2.2"];
+const npm = ["--yes", "npm@12.2.3"];
 const PACKAGE = "sketchpad-3d-model-mcp";
 // npx is a .cmd shim on Windows, which execFile can only run through a shell.
 const shell = process.platform === "win32";
@@ -74,7 +74,7 @@ describe("npm package manifest", () => {
       expect(packManifest.files.some((f) => f.path.startsWith("tests/"))).toBe(false);
       expect(packageManifest.name).toBe(PACKAGE);
       expect(packageManifest.publishConfig).toEqual({ access: "public" });
-      expect(packageManifest.repository.url).toBe("git+https://github.com/khromov/simple-3d-modeling-mcp.git");
+      expect(packageManifest.repository.url).toBe("git+https://github.com/khromov/sketchpad-3d-model-mcp.git");
       expect(publishManifest[PACKAGE].files).toContainEqual(
         expect.objectContaining({ path: "dist/index.js" }),
       );
