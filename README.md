@@ -11,6 +11,10 @@
 
 An MCP (Model Context Protocol) server that lets anyone create, iterate on, and export 3D models through natural conversation with an LLM. Works with **any MCP-compatible client** — Claude, ChatGPT, Codex, and more. **Zero setup** — OpenSCAD is bundled via WebAssembly, together with the BOSL2 library and fonts.
 
+[![Sketchpad 3D trailer: a prompt becomes a phone stand, which is changed, tested and printed](https://khromov.github.io/sketchpad-3d-model-mcp/trailer.jpg)](https://khromov.github.io/sketchpad-3d-model-mcp/trailer.mp4)
+
+[▶ Watch the trailer](https://khromov.github.io/sketchpad-3d-model-mcp/trailer.mp4) (40 seconds, with music)
+
 Published on npm as `sketchpad-3d-model-mcp` (formerly `@khromov/simple-3d-modeling-mcp`). Based on [mazzanfar/simple-3d-modeling-mcp](https://github.com/mazzanfar/simple-3d-modeling-mcp).
 
 ## Features
