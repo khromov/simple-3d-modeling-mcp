@@ -207,12 +207,19 @@ export class TableWorld {
     for (const task of [...this.tasks]) task.afterStep?.();
   }
 
-  /** Runs as many steps as fit in `seconds` of real time and keeps the rest for next time. For animation loops. */
-  advance(seconds: number): void {
+  /**
+   * Runs as many steps as fit in `seconds` of real time and keeps the rest for next time. For animation loops.
+   *
+   * Once the steps have taken `limit` ms, the remaining ones are dropped, so things move in slow motion. Catching up
+   * instead would make the next frame late too, which then asks for even more steps.
+   */
+  advance(seconds: number, limit = Infinity): void {
     this.owed = Math.min(this.owed + seconds, MAX_CATCH_UP);
+    const start = performance.now();
     while (this.owed >= TIMESTEP) {
       this.step();
       this.owed -= TIMESTEP;
+      if (performance.now() - start >= limit) this.owed %= TIMESTEP;
     }
   }
 

@@ -181,6 +181,15 @@ describe("time", () => {
     expect(table.time).toBeLessThan(0.12);
   });
 
+  it("drops the steps that would take longer than the limit", () => {
+    table = new TableWorld(R);
+    add(block(20, 20, 20), { lift: 300 });
+    table.advance(9.6 * TIMESTEP, 0); // one step is always taken
+    expect(table.time).toBeCloseTo(TIMESTEP, 9);
+    table.advance(0.5 * TIMESTEP, 0); // 0.6 of a step was left, not 8.6
+    expect(table.time).toBeCloseTo(2 * TIMESTEP, 9);
+  });
+
   it("gives the same result every time", () => {
     const once = () => {
       table = new TableWorld(R);
