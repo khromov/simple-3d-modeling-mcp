@@ -332,7 +332,7 @@ export class TableWorld {
     const R = this.R;
     const add = (desc: RAPIER.ColliderDesc, groups: number) =>
       this.world.createCollider(desc.setDensity(0).setFriction(friction).setRestitution(restitution).setCollisionGroups(groups), body);
-    const usable = hulls.map((h) => R.ColliderDesc.convexHull(h)).filter((d) => d !== null);
+    const usable = hulls.map((h) => R.ColliderDesc.convexHull(h)).filter((d): d is RAPIER.ColliderDesc => d !== null && isSolid(d));
     if (usable.length <= 1) return usable.map((d) => add(d, GROUPS.whole));
     const colliders = usable.map((d) => add(d, GROUPS.part));
     const compound = R.ColliderDesc.compound(
@@ -361,6 +361,16 @@ export class TableWorld {
   private stopTasks(id: BodyId): void {
     for (const task of [...this.tasks]) if (task.body === id) task.stop();
   }
+}
+
+/**
+ * Whether Rapier can build the shape. convexHull() only stores the points and never returns null, whatever its type
+ * says: for some slivers (a few µm thick) intoRaw() returns undefined, and createCollider() would throw on them.
+ */
+function isSolid(desc: RAPIER.ColliderDesc): boolean {
+  const raw = desc.shape.intoRaw();
+  raw?.free();
+  return !!raw;
 }
 
 // ---------------------------------------------------------------------------

@@ -36,6 +36,27 @@ const run = (seconds: number) => {
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
 describe("bodies", () => {
+  it("leaves out parts that are too flat for a hull", () => {
+    // 71 × 0.008 × 0.011 mm: left over from cutting up the raised screen of a phone.
+    // To the last digit: rounded, Rapier can build it.
+    const sliver = Float32Array.of(
+      -11.584089279174805, 7.653430938720703, 88.28636169433594,
+      36.900001525878906, 7.649388313293457, 88.27525329589844,
+      -34.099998474121094, 7.649386405944824, 88.27525329589844,
+      -28.830778121948242, 7.657475471496582, 88.27525329589844,
+      25.556686401367188, 7.657474517822266, 88.27525329589844,
+    );
+    const mesh = box([-40, 0, 0], [40, 20, 100]), shape = buildCollisionShape(R, mesh), opts = { friction: 0.35, restitution: 0 };
+    table = new TableWorld(R);
+    const plain = table.addModel(shape, solidMass(mesh), { ...opts, at: [-200, 0] });
+    const id = table.addModel({ ...shape, hulls: [...shape.hulls, sliver] }, solidMass(mesh), { ...opts, at: [200, 0] });
+    run(0.5);
+    expect(table.tilt(id)).toBeCloseTo(table.tilt(plain), 2);
+    expect(table.centerOfMass(id)[2]).toBeCloseTo(table.centerOfMass(plain)[2], 2);
+    expect(() => table.addModel({ ...shape, hulls: [sliver] }, solidMass(mesh), opts)).toThrow(/too thin/);
+    expect(table.ids).toEqual([plain, id]);
+  });
+
   it("takes mass, centre and inertia as given, whatever the shape", () => {
     table = new TableWorld(R);
     const id = add(block(40, 20, 60), {}, { mass: 0.05, center: [10, 12, 14], inertia: [20, 30, 40, 0, 0, 0] });
