@@ -12,7 +12,8 @@ export default defineConfig({
     hookTimeout: 60_000,
     projects: [
       { extends: true, test: { name: "unit", include: ["tests/**/*.test.ts"], exclude: [PACKAGE_TEST] } },
-      { extends: true, test: { name: "package", include: [PACKAGE_TEST], sequence: { groupOrder: 1 } } },
+      // It also downloads npm, which alone can take most of a minute.
+      { extends: true, test: { name: "package", include: [PACKAGE_TEST], testTimeout: 180_000, sequence: { groupOrder: 1 } } },
     ],
   },
 });

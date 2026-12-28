@@ -18,11 +18,12 @@ npm run typecheck    # sources (tsconfig.json), tests (tsconfig.test.json), view
 npm test             # vitest; runs `npm run assets` and `npm run build:viewer` first
 npx vitest run tests/rendering/software-renderer.test.ts   # a single file
 bun --bun vitest run # the same suite on the Bun runtime (CI runs latest Bun)
+npm run test:parity  # build, then run the stdio scenario on Node and on Bun and compare every response and exported file
 npm run build:mcpb   # Claude Desktop extension → sketchpad-3d.mcpb
 node scripts/capture-mcp-traffic.mjs out.json   # record the built server's stdio JSON-RPC traffic (diff two runs)
 ```
 
-Node 22, 24 or 26 (see `engines`; `.nvmrc` pins 22). Run `npm run typecheck` and `npm test` before finishing any change. The full suite takes about 6 seconds, but `tests/package-manifest.test.ts` downloads npm 12.2.2 via `npx`, so it needs network.
+Node 22, 24 or 26, or Bun 1.5.0 or newer (see `engines`; `.nvmrc` pins Node 22). Run `npm run typecheck` and `npm test` before finishing any change. The full suite takes about 6 seconds, but `tests/package-manifest.test.ts` downloads npm 12.2.2 via `npx`, so it needs network.
 
 ## Layout
 
@@ -68,7 +69,8 @@ viewer/                 the viewer page: Vite + Svelte 5 npm workspace, built in
   dev/sample-server.ts  `npm run dev:viewer` backend (loaded by vite.config.ts through Vite's module runner)
 scripts/fetch-assets.mjs  builds assets/ (OpenSCAD WASM, fonts, BOSL2; git-ignored, shipped in the npm package and .mcpb)
 scripts/build-mcpb.sh   bundle layout: server/{dist,assets,node_modules,package.json}
-scripts/capture-mcp-traffic.mjs  raw JSON-RPC capture of dist/ over stdio, volatile values masked; fails on unexpected outcomes (CI smoke test)
+scripts/capture-mcp-traffic.mjs  raw JSON-RPC capture of dist/ over stdio, volatile values masked; fails on unexpected outcomes and on tools it never calls (CI smoke test)
+scripts/check-runtime-parity.mjs  runs that capture on Node and Bun and compares them; what may differ is listed in `comparable()`
 mcpb/manifest.json      Claude Desktop extension manifest (tools list, user_config → env)
 .devcontainer/devcontainer.json  dev container (Node 22 + Bun); .github/workflows/devcontainer.yml builds and tests inside it
 ```
@@ -99,6 +101,7 @@ Request flow: a tool handler calls `prepareSource({ code | file })`, then `Model
 2. Model tools take `code` or `file` (`sourceShape`) plus `params` (`paramsSchema`), and go through `ModelService` so the cache is shared.
 3. Update the `tools` list in `mcpb/manifest.json`, the Tools table in `README.md`, and the expected tool list in `tests/server.test.ts`.
 4. Add MCP-level tests in `tests/server.test.ts`; they use a `@tmcp/transport-in-memory` session and the real WASM engine.
+5. Add calls to `mainSession()` in `scripts/capture-mcp-traffic.mjs`, at least one of them successful, or the smoke test and the Node/Bun parity check fail. If a result contains something that changes from run to run (a duration, a port), mask it in `makeNormalizer()`.
 
 ## Tests
 
@@ -119,5 +122,5 @@ Request flow: a tool handler calls `prepareSource({ code | file })`, then `Model
 - Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `perf:`, `docs:`, `ci:`, `build:`, `feat!:` / `BREAKING CHANGE:`). release-please reads them on `main`.
 - **Do not edit versions by hand.** release-please manages `package.json`, `package-lock.json`, `mcpb/manifest.json` (via `extra-files`), `.release-please-manifest.json` and `CHANGELOG.md`.
 - Merging the release PR tags `vX.Y.Z`. `.github/workflows/release.yml` then type-checks, tests, publishes to npm with trusted publishing (OIDC, provenance, no token), and uploads the `.mcpb` to the GitHub release. `package.json` `repository.url` must stay `git+https://github.com/khromov/simple-3d-modeling-mcp.git` (the repository kept its old name), or OIDC publishing fails.
-- Keep these in sync: the npm version in `release.yml` and `tests/package-manifest.test.ts` (currently 12.2.2), and the Node range in `package.json` `engines` and `mcpb/manifest.json` `compatibility.runtimes.node`.
-- CI (`.github/workflows/ci.yml`) runs Linux/macOS/Windows × Node 22/24/26 and × latest Bun (tests via `bun --bun vitest run`), each followed by a stdio smoke test with `scripts/capture-mcp-traffic.mjs`, plus an `.mcpb` build whose unzipped server gets the same smoke test. The Bun job skips `tests/package-manifest.test.ts`, which would run npm itself under Bun. Workflows on PRs opened by release-please need a manual "Approve and run".
+- Keep these in sync: the npm version in `release.yml` and `tests/package-manifest.test.ts` (currently 12.2.2), the Node range in `package.json` `engines` and `mcpb/manifest.json` `compatibility.runtimes.node`, and the lowest Bun version in `engines` and the `test-bun` job of `ci.yml`.
+- CI (`.github/workflows/ci.yml`) runs Linux/macOS/Windows × Node 22/24/26 and × latest Bun, plus the oldest supported Bun on Linux (tests via `bun --bun vitest run`), each followed by a stdio smoke test with `scripts/capture-mcp-traffic.mjs` (on the Bun jobs as part of `scripts/check-runtime-parity.mjs`, which compares Bun with Node 24), plus an `.mcpb` build whose unzipped server gets the same smoke test. The Bun job skips `tests/package-manifest.test.ts`, which would run npm itself under Bun. Workflows on PRs opened by release-please need a manual "Approve and run".
