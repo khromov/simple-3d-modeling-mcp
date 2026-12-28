@@ -80,6 +80,35 @@ describe("creep fits", () => {
     expect(modulus / growth(creep, 1000) / at1000h).toBeCloseTo(1, 2);
   });
 
+  // PLA and PETG come from papers that model creep with ageing: a print creeps ever more slowly as it gets older.
+  // Of `seconds` under load, a part that was `age` old at the start feels this much (Struik's effective time).
+  const effective = (seconds: number, age: number, rate: number) => (age ** rate * ((age + seconds) ** (1 - rate) - age ** (1 - rate))) / (1 - rate);
+  const HOUR = 3600, FITTED = [24, 168, 720, YEAR, 5 * YEAR];
+
+  it("pla follows its paper's model for a part loaded 9 days after printing", () => {
+    // The numbers of the note: m, retardation time at 5 h of age, shift rate, and the factor of 1.62.
+    const retardation = (age: number) => 2.38e5 * (age / (5 * HOUR)) ** 0.72;
+    const model = (hours: number, age: number) => 1 + 1.62 * (Math.exp((effective(hours * HOUR, age, 0.72) / retardation(age)) ** 0.35) - 1);
+    // The paper's one-week test, which the 2.85 of the note is about, was not on a part that old.
+    expect(model(168, 5 * HOUR)).toBeCloseTo(2.85, 2);
+    expect(model(168, 9 * 24 * HOUR)).toBeCloseTo(2.0, 1);
+    for (const hours of FITTED) expect(Math.abs(growth(MATERIALS.pla.creep, hours) / model(hours, 9 * 24 * HOUR) - 1)).toBeLessThan(0.15);
+  });
+
+  it("petg follows its paper's curve from a day to five years", () => {
+    // Compliance D0 + D1 · t^m of a print aged 221 h, as in the note; t in seconds.
+    const curve = (hours: number) => (1.49e-7 * effective(hours * HOUR, 221 * HOUR, 0.958) ** 0.574) / 6.68e-4;
+    // What the note says about 5 h and 20 h is about this curve. The fit starts at a day.
+    expect(curve(5)).toBeCloseTo(0.06, 2);
+    expect(curve(20)).toBeCloseTo(0.13, 2);
+    // A power law cannot bend the way ageing does: above the curve at both ends, below it in between.
+    for (const hours of FITTED) {
+      const ratio = (growth(MATERIALS.petg.creep, hours) - 1) / curve(hours);
+      expect(ratio).toBeGreaterThan(0.75);
+      expect(ratio).toBeLessThan(1.4);
+    }
+  });
+
   it("puts PLA sag well above PETG, and PC lowest, after a year", () => {
     const year = (id: keyof typeof MATERIALS) => growth(MATERIALS[id].creep, YEAR);
     expect(year("pla")).toBeGreaterThan(1.5 * year("petg"));

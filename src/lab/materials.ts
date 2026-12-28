@@ -73,7 +73,7 @@ export const MATERIALS: Record<MaterialId, Material> = {
         title: "Fischbach & Weinberg 2023, Effect of physical aging on the flexural creep in 3D printed thermoplastic (arXiv:2302.11240)",
         url: "https://arxiv.org/pdf/2302.11240",
         note:
-          "Estimate from printed PLA at 20 °C. The paper's creep and ageing parameters (m 0.35, retardation time 2.38e5 s at 5 h of age, shift rate 0.72), put through effective-time theory for a part loaded 9 days after printing, then raised by 1.62 so the same model matches the paper's one-week test (2.85 times the instant deflection, read from its Fig. 11). Fitted from 1 day to 5 years.",
+          "Estimate from printed PLA at 20 °C. The paper's creep and ageing parameters (m 0.35, retardation time 2.38e5 s at 5 h of age, shift rate 0.72), put through effective-time theory for a part loaded 9 days after printing, then raised by 1.62 so the same model at 5 h of age matches the paper's one-week test (2.85 times the instant deflection, read from its Fig. 11). Fitted from 1 day to 5 years for the part that is 9 days old, which creeps less: 2.0 times after a week.",
       },
       {
         fields: ["creep.linearLimit"],
@@ -114,7 +114,7 @@ export const MATERIALS: Record<MaterialId, Material> = {
         title: "Romeijn et al. 2022, Instantaneous and long-term mechanical properties of PETG additively manufactured by pellet-based material extrusion",
         url: "https://opus.lib.uts.edu.au/bitstream/10453/166023/2/Binder1.pdf",
         note:
-          "Poisson's ratio measured in plane (0.401). Creep is an estimate: the paper's 23 °C master curve for printed PETG aged 221 h (D0 6.68e-4, D1 1.49e-7, m 0.574, ageing shift rate 0.958), refitted from 1 day to 5 years. The prints were pellet-extruded, with thicker lines than filament prints. The authors trust it to 3.9 years. It gives 6% and 13% creep at 5 h and 20 h; the study below measured about 5% and 10%.",
+          "Poisson's ratio measured in plane (0.401). Creep is an estimate: the paper's 23 °C master curve for printed PETG aged 221 h (D0 6.68e-4, D1 1.49e-7, m 0.574, ageing shift rate 0.958), refitted from 1 day to 5 years. The prints were pellet-extruded, with thicker lines than filament prints. The authors trust it to 3.9 years. Their curve gives 6% and 13% creep at 5 h and 20 h, before the fit starts; the study below measured about 5% and 10%.",
       },
       {
         fields: ["creep.linearLimit"],
