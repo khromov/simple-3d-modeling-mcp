@@ -74,7 +74,7 @@ describe("npm package manifest", () => {
       expect(packManifest.files.some((f) => f.path.startsWith("tests/"))).toBe(false);
       expect(packageManifest.name).toBe(PACKAGE);
       expect(packageManifest.publishConfig).toEqual({ access: "public" });
-      expect(packageManifest.repository.url).toBe("git+https://github.com/khromov/simple-3d-modeling-mcp.git");
+      expect(packageManifest.repository.url).toBe("git+https://github.com/khromov/sketchpad-3d-model-mcp.git");
       expect(publishManifest[PACKAGE].files).toContainEqual(
         expect.objectContaining({ path: "dist/index.js" }),
       );

@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sketchpad 3D MCP: 3D models from your AI assistant</title>
+<meta name="description" content="An open source MCP server that lets your AI assistant design, test and export 3D models. How to add it to Claude, Codex, VS Code and other clients.">
+<meta name="theme-color" content="#f3efe6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#143560" media="(prefers-color-scheme: dark)">
+<link rel="canonical" href="https://khromov.github.io/sketchpad-3d-model-mcp/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header>
+  <div>
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" fill="var(--red)"/>
+      <rect x="17" y="1" width="14" height="14" fill="var(--blue)"/>
+      <polygon points="8,17 15,31 1,31" fill="var(--yellow)"/>
+      <path d="M17 31V17A14 14 0 0 1 31 31Z" fill="var(--ink)"/>
+    </svg>
+    <h1>Sketchpad 3D MCP</h1>
+    <p class="lead">An MCP server that lets your AI assistant design 3D models, test them and export them for your 3D printer.</p>
+    <p class="lead soft">Open source. <span>No OpenSCAD install needed.</span></p>
+  </div>
+  <div class="film">
+    <video src="trailer.mp4" poster="trailer.jpg" width="1920" height="1080" controls preload="none" playsinline aria-label="Trailer, 40 seconds with music: a prompt becomes a phone stand, which is changed, tested and printed"></video>
+  </div>
+</header>
+
+<main>
+  <ul class="can-do" aria-label="What it can do">
+    <li><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="8" fill="var(--red)"/></svg>Shows each version in a live 3D viewer in your browser.</li>
+    <li><svg viewBox="0 0 16 16" aria-hidden="true"><rect width="16" height="16" fill="var(--blue)"/></svg>Checks whether the model stands, fits and holds a load.</li>
+    <li><svg viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,0 16,16 0,16" fill="var(--yellow)"/></svg>Exports STL, 3MF and OBJ, or opens the model in your slicer.</li>
+  </ul>
+
+  <section aria-labelledby="install">
+    <h2 id="install">Add it to your assistant</h2>
+    <p class="intro soft">The commands below need <a href="https://nodejs.org/">Node.js</a> 22, 24 or 26.</p>
+
+    <section class="client" aria-labelledby="claude-code">
+      <h3 id="claude-code">Claude Code</h3>
+      <div>
+        <figure class="code">
+          <figcaption><span>Terminal</span></figcaption>
+          <pre><code>claude mcp add <span>--scope user</span> <span>sketchpad-3d --</span> <span>npx -y sketchpad-3d-model-mcp</span></code></pre>
+        </figure>
+      </div>
+    </section>
+
+    <section class="client" aria-labelledby="claude-desktop">
+      <h3 id="claude-desktop">Claude Desktop</h3>
+      <div>
+        <a class="btn primary" href="https://github.com/khromov/sketchpad-3d-model-mcp/releases/latest/download/sketchpad-3d.mcpb">Download the extension</a>
+        <p>Double-click the downloaded <code>sketchpad-3d.mcpb</code> and confirm the install in Claude.</p>
+      </div>
+    </section>
+
+    <section class="client" aria-labelledby="codex">
+      <h3 id="codex">OpenAI Codex <small>and the ChatGPT desktop app</small></h3>
+      <div>
+        <figure class="code">
+          <figcaption><span>Terminal</span></figcaption>
+          <pre><code>codex mcp add <span>sketchpad-3d --</span> <span>npx -y sketchpad-3d-model-mcp</span></code></pre>
+        </figure>
+        <p>The Codex CLI, its IDE extension and the ChatGPT desktop app share this setup. In the app you can also use <b>Settings → MCP servers → Add server</b>, with <b>STDIO</b> and the command <code>npx -y sketchpad-3d-model-mcp</code>.</p>
+      </div>
+    </section>
+
+    <section class="client" aria-labelledby="vs-code">
+      <h3 id="vs-code">VS Code <small>with Copilot</small></h3>
+      <div>
+        <p>Run <b>MCP: Add Server</b> from the Command Palette, choose <b>Command (stdio)</b> and enter:</p>
+        <figure class="code">
+          <figcaption><span>Command</span></figcaption>
+          <pre><code><span>npx -y sketchpad-3d-model-mcp</span></code></pre>
+        </figure>
+        <p>Name it <code>sketchpad-3d</code>, then select <b>Global</b> and <b>Copilot Global</b>.</p>
+      </div>
+    </section>
+
+    <section class="client" aria-labelledby="opencode">
+      <h3 id="opencode">OpenCode</h3>
+      <div>
+        <figure class="code">
+          <figcaption><span>Terminal</span></figcaption>
+          <pre><code>opencode mcp add <span>sketchpad-3d --</span> <span>npx -y sketchpad-3d-model-mcp</span></code></pre>
+        </figure>
+      </div>
+    </section>
+
+    <section class="client" aria-labelledby="other">
+      <h3 id="other">Any other MCP client</h3>
+      <div>
+        <p>Sketchpad 3D MCP runs over stdio. Most clients take a config like this one:</p>
+        <figure class="code">
+          <figcaption><span>JSON config</span></figcaption>
+          <pre><code>{
+  "mcpServers": {
+    "sketchpad-3d": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "sketchpad-3d-model-mcp"
+      ]
+    }
+  }
+}</code></pre>
+        </figure>
+        <p>If yours asks for a command instead, use <code>npx -y sketchpad-3d-model-mcp</code>.</p>
+      </div>
+    </section>
+  </section>
+
+  <section class="try" aria-labelledby="try">
+    <h2 id="try">Then ask for something</h2>
+    <figure class="code prompt">
+      <figcaption><span>Your first prompt</span></figcaption>
+      <pre>Make me a phone stand</pre>
+    </figure>
+  </section>
+</main>
+
+<footer>
+  <a class="btn" href="https://github.com/khromov/sketchpad-3d-model-mcp">Source on GitHub</a>
+  <a class="btn" href="https://www.npmjs.com/package/sketchpad-3d-model-mcp">Package on npm</a>
+  <p class="soft">Open source under GPL-2.0</p>
+</footer>
+
+<script>
+  // One large play button until the film starts; without JavaScript the browser's own controls are there.
+  const video = document.querySelector("video"), play = document.createElement("button");
+  play.type = "button";
+  play.className = "btn primary play";
+  play.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1l11 7-11 7z"/></svg>Play the trailer';
+  video.controls = false;
+  video.after(play);
+  play.onclick = video.onclick = () => {
+    play.remove();
+    video.onclick = null;
+    video.controls = true;
+    video.focus();
+    video.play();
+  };
+
+  // Adds a copy button to every code box. Without JavaScript the text is still there to select.
+  if (navigator.clipboard) for (const box of document.querySelectorAll(".code")) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "copy";
+    button.textContent = "Copy";
+    button.setAttribute("aria-live", "polite");
+    button.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(box.querySelector("pre").textContent);
+        button.textContent = "Copied";
+      } catch {
+        button.textContent = "Failed";
+      }
+      setTimeout(() => (button.textContent = "Copy"), 1600);
+    };
+    box.querySelector("figcaption").append(button);
+  }
+</script>
+</body>
+</html>
