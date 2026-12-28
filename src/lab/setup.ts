@@ -23,7 +23,7 @@ export const printSchema = z.object({
       glassTransition: z.number().min(-50).max(400).optional().describe("°C"),
     })
     .optional()
-    .describe("Replaces values of the material, e.g. from the filament's data sheet"),
+    .describe("Replaces values of the material, e.g. from the filament's data sheet. They stay until another plastic is named; {} removes them."),
   walls: z.number().int().min(1).max(50).describe("Number of perimeters"),
   topBottomLayers: z.number().int().min(0).max(200).describe("Solid layers at the top and bottom"),
   infill: z.number().min(0).max(100).describe("Infill in percent"),
@@ -58,10 +58,16 @@ export const setupSchema = z.object({
   quality: z.enum(["fast", "normal", "fine"]),
 });
 
-/** Applies changed print settings. Naming another plastic drops the custom numbers of the old one, as in the viewer's form. */
+/**
+ * Applies changed print settings. What is left out stays as it is, custom numbers too: new ones are added to
+ * those the plastic already has, and an empty `custom` removes them. Naming another plastic drops the numbers
+ * of the old one, as picking one in the viewer's form does.
+ */
 export function changePrint(current: PrintSettings, change: Partial<PrintSettings> = {}): PrintSettings {
   const next = { ...current, ...change };
-  if (change.material && change.material !== "custom" && !change.custom) next.custom = undefined;
+  const same = change.material === undefined || change.material === current.material;
+  if (same && change.custom && Object.keys(change.custom).length > 0) next.custom = { ...current.custom, ...change.custom };
+  if (!same && change.material !== "custom" && !change.custom) next.custom = undefined;
   if (next.custom && Object.keys(next.custom).length === 0) next.custom = undefined;
   if (next.custom === undefined) delete next.custom;
   return next;

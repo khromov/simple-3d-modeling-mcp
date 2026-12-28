@@ -4,7 +4,7 @@ import { bendScale, BREAKS_COLOR, loadColor, loadScale } from "../../src/lab/col
 import { Lab, type LabMessage } from "../../src/lab/lab.js";
 import { fieldMesh, renderStressPng } from "../../src/lab/picture.js";
 import { describeResult, describeSetup, verdict } from "../../src/lab/report.js";
-import { defaultSetup, parseWith, selectorSchema, setupSchema } from "../../src/lab/setup.js";
+import { changePrint, defaultSetup, parseWith, selectorSchema, setupSchema } from "../../src/lab/setup.js";
 import type { Vec3 } from "../../src/lab/types.js";
 import { decodePng } from "../../src/rendering/png.js";
 import { parseView } from "../../src/rendering/camera.js";
@@ -107,6 +107,21 @@ describe("setup validation", () => {
 
   it("rejects a selector that mixes two kinds", () => {
     expect(() => parseWith(selectorSchema, { side: "top", point: [0, 0, 0] })).toThrow(UserError);
+  });
+
+  it("keeps the print settings that a change leaves out, custom numbers too", () => {
+    const petg = changePrint(defaultSetup().print, { material: "petg", custom: { strength: 45, modulus: 1900 } });
+    expect(petg).toMatchObject({ material: "petg", infill: 15, custom: { strength: 45, modulus: 1900 } });
+    // More numbers for the same plastic, whether it is named again or not.
+    expect(changePrint(petg, { custom: { density: 1.3 } }).custom).toEqual({ strength: 45, modulus: 1900, density: 1.3 });
+    expect(changePrint(petg, { material: "petg", infill: 40 })).toMatchObject({ infill: 40, custom: { strength: 45, modulus: 1900 } });
+    expect(changePrint(petg, { material: "petg", custom: { strength: 50 } }).custom).toEqual({ strength: 50, modulus: 1900 });
+    // They go with an empty set, and with another plastic: its numbers are not the old one's.
+    expect(changePrint(petg, { custom: {} })).not.toHaveProperty("custom");
+    expect(changePrint(petg, { material: "pla" })).not.toHaveProperty("custom");
+    expect(changePrint(petg, { material: "pla", custom: { density: 1.2 } }).custom).toEqual({ density: 1.2 });
+    // "custom" is made of the caller's own numbers, so it takes them along.
+    expect(changePrint(petg, { material: "custom" }).custom).toEqual({ strength: 45, modulus: 1900 });
   });
 });
 
