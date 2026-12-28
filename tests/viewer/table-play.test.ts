@@ -17,8 +17,14 @@ import { TablePlay, type Print, type Shown, type Snapshot } from "../../viewer/s
 import { box } from "../helpers/meshes.js";
 import { solidMass } from "../physics/shapes.js";
 
+/** The page's frame loop, which the stage drives: run by hand here. Returns whether anything moved. */
+const stage = vi.hoisted(() => ({ frame: (_seconds: number): boolean => false }));
+
 vi.mock("../../viewer/src/table/stage.js", () => ({
   TableStage: class {
+    constructor(_table: unknown, frame: (seconds: number) => boolean) {
+      stage.frame = frame;
+    }
     canvas = { style: {}, addEventListener() {}, setPointerCapture() {}, ownerDocument: { addEventListener() {} } };
     view = [0, 1, 0];
     target = [0, 0];
@@ -133,6 +139,11 @@ describe("the table of the Try it tab", () => {
     play.select(last.things[0].id);
     await play.setPrint(print(100));
     expect((await things())[0].grams).toBe(grams(printed(tray, print(100).settings).mass));
+    // The table refuses v3 once more. Back to v1, which is still on it: what was wrong with v3 no longer shows.
+    await play.follow(shown(3), print(100));
+    expect((await settled()).problem).toBe("The model is too thin to collide with anything.");
+    await play.follow(shown(1), print(100));
+    expect((await settled()).problem).toBeNull();
     // The version after that takes the place of the one that is still there.
     await play.follow(shown(2), print(100));
     expect(await things()).toEqual([{ name: "v2", version: 2, grams: grams(printed(wider, print(100).settings).mass), holds: [] }]);
@@ -161,6 +172,10 @@ describe("the table of the Try it tab", () => {
     await play.follow(shown(2, [phone], 1), print());
     const held = (await things()).find((t) => t.holds.length > 0);
     expect(held).toEqual({ name: "v2", version: 2, grams: grams(printed(wider, DEFAULT_PRINT).mass + 0.185), holds: ["Phone"] });
+    // New print settings weigh both again, and the bare copy stays bare.
+    await play.setPrint(print(100));
+    const solid = printed(wider, print(100).settings).mass;
+    expect((await things()).map((t) => ({ grams: t.grams, holds: t.holds }))).toEqual([{ grams: grams(solid + 0.185), holds: ["Phone"] }, { grams: grams(solid), holds: [] }]);
   });
 
   it("does not work out the shape again for a version that holds nothing and was on the table as a copy", async () => {
@@ -172,12 +187,27 @@ describe("the table of the Try it tab", () => {
     expect((await things()).map((t) => t.version)).toEqual([2, 2]);
   });
 
+  it("lets the loose objects drop when one of them could not be placed", async () => {
+    await play.follow(shown(1), print());
+    for (let i = 0; i < 600 && stage.frame(1 / 60); i++);
+    expect(stage.frame(1 / 60)).toBe(false); // everything is at rest, so the table stands still
+    // A coin that starts 50 mm above the table, and a wire that the table cannot take.
+    const above = box([60, 0, 50], [80, 20, 53]);
+    await play.follow(shown(1, [object("Wire", wire, false, 0.001), object("Coin", above, false, 0.007)], 2), print());
+    expect((await things()).map((t) => t.name)).toEqual(["v1", "Coin"]);
+    // The table runs again, or the coin would hang in the air until something else is touched.
+    expect(stage.frame(1 / 60)).toBe(true);
+  });
+
   it("puts down the loose objects it can when one of them is too thin for the table", async () => {
     await play.follow(shown(1, [object("Coin", coinMesh, false, 0.007)], 1), print());
     expect((await things()).map((t) => t.name)).toEqual(["v1", "Coin"]);
     await play.follow(shown(1, [object("Wire", wire, false, 0.001), object("Coin", coinMesh, false, 0.007)], 2), print());
     expect((await settled()).problem).toBe("The model is too thin to collide with anything.");
     expect((await things()).map((t) => t.name)).toEqual(["v1", "Coin"]);
+    // Shown again as it is, the problem stays: the wire is still not on the table.
+    await play.follow(shown(1, [object("Wire", wire, false, 0.001), object("Coin", coinMesh, false, 0.007)], 2), print());
+    expect((await settled()).problem).toBe("The model is too thin to collide with anything.");
     play.resetObjects();
     // Without the wire all is well again.
     await play.follow(shown(1, [object("Coin", coinMesh, false, 0.007)], 3), print());

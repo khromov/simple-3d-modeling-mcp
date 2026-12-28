@@ -172,6 +172,8 @@ export class TablePlay {
   /** The camera has found its place: before that it looks at the table from much too close. */
   #framed = false;
   #problem: string | null = null;
+  /** The problem is that the table refused a version, so that the one before it is still there. */
+  #refused = false;
   #nextId = 1;
   #stillFor = 0;
   #sinceCheck = 0;
@@ -209,6 +211,11 @@ export class TablePlay {
     if (this.#current?.version === version && this.#current.revision === revision) {
       this.#current.title = title;
       for (const t of this.#things) if (t.version === version) t.name = title;
+      if (this.#refused) {
+        // Back to the version that is on the table: what was wrong with the other one no longer matters.
+        this.#refused = false;
+        this.#problem = null;
+      }
       this.#changed();
       // Sent again after a lost connection, during which the AI may have changed the settings.
       if (JSON.stringify(print) !== JSON.stringify(this.#print)) await this.setPrint(print);
@@ -259,15 +266,22 @@ export class TablePlay {
         const target = o.held ? data.held[h++] : loose[l++];
         return o.printed ? [{ index, put: (m: MassProperties) => void (target.mass = m) }] : [];
       });
+      let unplaced: unknown;
       if (changed) {
         this.#loose = loose;
-        this.#putLoose();
+        try {
+          this.#putLoose();
+        } catch (e) {
+          unplaced = e; // one of them is too thin for the table; the others are down and must still be let go
+        }
       }
       this.#wake();
       this.#lookAt(this.#things.find((t) => t.version === version));
       // The settings changed while the shapes were being built: weigh the objects again too.
       if (this.#print !== print && this.#printed.length > 0) void this.setPrint(this.#print!);
+      if (unplaced) throw unplaced;
     });
+    if (turn === this.#followTurn) this.#refused = this.#problem !== null && !(this.#current?.version === version && this.#current.revision === revision);
   }
 
   /** New print settings change how much every printed copy weighs, and how it balances and slips. */
@@ -299,7 +313,8 @@ export class TablePlay {
         const l = loose ? loaded.get(-t.id) : t.version === undefined ? undefined : loaded.get(t.version);
         if (!l) continue;
         const pose = world.pose(t.body), { linear, angular } = world.velocity(t.body);
-        this.#rebody(t, l.data, l.mass);
+        // Its own shape: a bare copy from the history is the same version as the one on show, without what that holds.
+        this.#rebody(t, t.data ?? l.data, l.mass);
         world.setPose(t.body, pose);
         world.setVelocity(t.body, linear, angular);
       }
@@ -826,6 +841,7 @@ export class TablePlay {
   async #busy(work: () => Promise<void>): Promise<void> {
     this.#working++;
     this.#problem = null;
+    this.#refused = false;
     this.#changed();
     try {
       await work();
