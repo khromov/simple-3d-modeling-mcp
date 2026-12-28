@@ -321,24 +321,24 @@ export function createServer(opts: CreateServerOptions): AppServer {
     }
   }
 
-  /** One line per object, with a fresh fit check when this version has not had one. */
+  /**
+   * One line per object, with a fresh fit check when this version has not had one. The checks run one after
+   * another: two worker threads inside WebAssembly at once can crash Node 26, see handle().
+   */
   async function describeObjects(version: ModelVersion): Promise<string> {
-    const lines = await Promise.all(
-      version.objects.map(async (o) => {
-        [o.overlap, o.tableProblem] = await Promise.all([
-          o.overlap === undefined ? overlapVolume(engine, version.mesh, o.mesh) : o.overlap,
-          o.tableProblem === undefined ? findTableProblem(o, version) : o.tableProblem,
-        ]);
-        const fit =
-          o.overlap === null ? "could not check whether it fits (is its shape closed?)"
-          : collides(o.overlap, version.mesh, o.mesh) ? `DOES NOT FIT: cuts ${o.overlap >= 1000 ? `${(o.overlap / 1000).toFixed(2)} cm³` : `${o.overlap.toFixed(1)} mm³`} into the model`
-          : "fits: does not cut into the model";
-        const table = o.tableProblem ? ` · CANNOT GO ON THE VIEWER'S TABLE: "${o.tableProblem}" The user gets this error in the Try it tab. Simplify the object, without details thinner than 0.1 mm.` : "";
-        const { min, max } = computeStats(o.mesh);
-        const range = ["X", "Y", "Z"].map((axis, k) => `${axis} ${fmtMm(min[k])} … ${fmtMm(max[k])}`).join(" · ");
-        return `- ${o.name}: ${range} · ${(massOf(o, viewer.lab.setup(version.version).print).mass * 1000).toFixed(0)} g · ${o.held ? "moves with the model" : "loose"} · ${fit}${table}`;
-      }),
-    );
+    const lines: string[] = [];
+    for (const o of version.objects) {
+      if (o.overlap === undefined) o.overlap = await overlapVolume(engine, version.mesh, o.mesh);
+      if (o.tableProblem === undefined) o.tableProblem = await findTableProblem(o, version);
+      const fit =
+        o.overlap === null ? "could not check whether it fits (is its shape closed?)"
+        : collides(o.overlap, version.mesh, o.mesh) ? `DOES NOT FIT: cuts ${o.overlap >= 1000 ? `${(o.overlap / 1000).toFixed(2)} cm³` : `${o.overlap.toFixed(1)} mm³`} into the model`
+        : "fits: does not cut into the model";
+      const table = o.tableProblem ? ` · CANNOT GO ON THE VIEWER'S TABLE: "${o.tableProblem}" The user gets this error in the Try it tab. Simplify the object, without details thinner than 0.1 mm.` : "";
+      const { min, max } = computeStats(o.mesh);
+      const range = ["X", "Y", "Z"].map((axis, k) => `${axis} ${fmtMm(min[k])} … ${fmtMm(max[k])}`).join(" · ");
+      lines.push(`- ${o.name}: ${range} · ${(massOf(o, viewer.lab.setup(version.version).print).mass * 1000).toFixed(0)} g · ${o.held ? "moves with the model" : "loose"} · ${fit}${table}`);
+    }
     return lines.join("\n");
   }
 
