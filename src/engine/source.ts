@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, extname, isAbsolute, join, posix, resolve } from "node:path";
+import { dirname, extname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { UserError } from "../errors.js";
 import type { EngineLog, PreparedSource, SourceFile } from "./types.js";
 import { MAIN_VFS_PATH, toVfsPath } from "./vfs.js";
@@ -120,6 +120,23 @@ function hostPath(ref: string, folder: Folder): string | undefined {
   return folder.host === undefined ? undefined : resolve(folder.host, expanded);
 }
 
+/**
+ * True for a hidden file: its name, or a folder on the way to it, starts with a dot. Keys, tokens and
+ * settings are kept there (~/.ssh, ~/.aws, .env), and import() of a JSON file hands what is in it to
+ * whoever wrote the model. The way starts at the folder of the main file, so a project that is itself
+ * in a hidden folder works; inline code has no folder, so there it is the whole path.
+ */
+export function isHiddenFile(path: string, mainFolder: string | undefined): boolean {
+  const way = mainFolder === undefined ? path : relative(mainFolder, path);
+  return way.split(/[\\/]/).some((part) => part.startsWith(".") && part !== "." && part !== "..");
+}
+
+const hiddenFile = (path: string, inline: boolean) =>
+  new UserError(
+    `${path} is a hidden file: its name, or a folder on the way to it, starts with a dot. A model cannot include or import hidden files.` +
+      (inline ? " If the project itself is in a hidden folder, render its .scad file with `file`." : ""),
+  );
+
 const folderOf = (mainPath: string | undefined): Folder =>
   mainPath ? { host: dirname(mainPath), vfs: posix.dirname(toVfsPath(mainPath)) } : { vfs: posix.dirname(MAIN_VFS_PATH) };
 
@@ -131,11 +148,14 @@ const folderOf = (mainPath: string | undefined): Folder =>
  *
  * Each file is mounted exactly where OpenSCAD looks for it. It runs as on
  * Linux, so to it import("C:/parts/a.stl") is a relative path.
+ *
+ * A hidden file is refused, see {@link isHiddenFile}.
  */
 export function collectDependencies(code: string, mainPath?: string, missing: string[] = []): SourceFile[] {
   const out: SourceFile[] = [];
   const mounted = new Set<string>(mainPath ? [toVfsPath(mainPath)] : []);
   const read = new Map<string, Uint8Array | undefined>();
+  const mainFolder = mainPath ? dirname(mainPath) : undefined;
   let total = 0;
 
   const readHost = (path: string): Uint8Array | undefined => {
@@ -145,6 +165,7 @@ export function collectDependencies(code: string, mainPath?: string, missing: st
     try {
       const st = statSync(path);
       if (!st.isFile()) return undefined;
+      if (isHiddenFile(path, mainFolder)) throw hiddenFile(path, mainFolder === undefined);
       total += st.size;
       if (total <= MAX_DEP_BYTES) data = readFileSync(path);
       else throw tooMuch();

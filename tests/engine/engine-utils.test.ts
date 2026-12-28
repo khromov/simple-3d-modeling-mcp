@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { UserError } from "../../src/errors.js";
 import { formatLog, parseLog, rewritePaths } from "../../src/engine/output.js";
 import { paramArgs, stableParams } from "../../src/engine/params.js";
-import { codeOnly, collectDependencies, mountedCode, prepareSource, resolveScadPath } from "../../src/engine/source.js";
+import { codeOnly, collectDependencies, isHiddenFile, mountedCode, prepareSource, resolveScadPath } from "../../src/engine/source.js";
 import { toVfsPath } from "../../src/engine/vfs.js";
 
 describe("parseLog", () => {
@@ -206,6 +206,45 @@ describe("prepareSource", () => {
     }
     writeFileSync(join(dir, "mentions.scad"), 'import("big.stl");\n');
     expect(() => prepareSource({ file: join(dir, "mentions.scad") })).toThrow(/too large/);
+  });
+
+  it("refuses hidden files, and files in hidden folders", () => {
+    const root = join(dir, "hide");
+    mkdirSync(join(root, "project", ".git"), { recursive: true });
+    mkdirSync(join(root, ".keys"), { recursive: true });
+    writeFileSync(join(root, ".keys", "token.json"), '{"token": "secret"}');
+    writeFileSync(join(root, "project", ".env"), "KEY = 1;\n");
+    writeFileSync(join(root, "project", ".git", "config.scad"), "x = 1;\n");
+    writeFileSync(join(root, "project", "part.stl"), "solid x\nendsolid x\n");
+    const main = join(root, "project", "main.scad");
+    const deps = (code: string, missing?: string[]) => {
+      writeFileSync(main, code);
+      return prepareSource({ file: main }, missing).deps.map((d) => d.path);
+    };
+    const token = join(root, ".keys", "token.json").replaceAll("\\", "/");
+    expect(deps('import("part.stl");\n')).toEqual([join(root, "project", "part.stl")]);
+    for (const code of ['d = import("../.keys/token.json");\n', `d = import("${token}");\n`, "include <.env>\n", "use <.git/config.scad>\n"]) {
+      expect(() => deps(code), code).toThrow(UserError);
+      expect(() => deps(code), code).toThrow(/is a hidden file/);
+    }
+    // A name that only OpenSCAD knows: refused when it asks for the file.
+    expect(() => deps("f = \"x\"; d = import(f);\n", [toVfsPath(join(root, ".keys", "token.json"))])).toThrow(/is a hidden file/);
+    // Inline code has no folder of its own, so no folder on the whole way may be hidden.
+    expect(() => prepareSource({ code: `d = import("${token}");` })).toThrow(/is a hidden file.*render its \.scad file with `file`/);
+    // A hidden file that is not there is for OpenSCAD to report.
+    expect(deps('import(".missing.stl");\n')).toEqual([]);
+
+    // A project that is itself in a hidden folder works: the way starts at the main file's folder.
+    mkdirSync(join(root, ".work", "models"), { recursive: true });
+    writeFileSync(join(root, ".work", "lib.scad"), "y = 1;\n");
+    writeFileSync(join(root, ".work", "models", "a.scad"), "x = 1;\n");
+    writeFileSync(join(root, ".work", "models", "main.scad"), "include <a.scad>\ninclude <../lib.scad>\n");
+    expect(prepareSource({ file: join(root, ".work", "models", "main.scad") }).deps.map((d) => d.path)).toEqual([
+      join(root, ".work", "models", "a.scad"),
+      join(root, ".work", "lib.scad"),
+    ]);
+    expect(isHiddenFile("C:\\Users\\me\\.ssh\\key.json", undefined)).toBe(true);
+    expect(isHiddenFile("/home/me/parts/./a/../b.stl", undefined)).toBe(false);
   });
 
   it("reads what include names as a path: no comment or string starts in it", () => {

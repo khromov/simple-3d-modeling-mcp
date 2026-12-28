@@ -240,6 +240,20 @@ describe("WasmEngine", () => {
     expect(used.deps.map((d) => d.path)).toEqual([join(folder, "n1.json"), join(folder, "n1.dxf")]);
   });
 
+  it("does not hand a model what is in a hidden file", async () => {
+    const folder = join(dir, "hidden");
+    mkdirSync(join(folder, ".keys"), { recursive: true });
+    writeFileSync(join(folder, ".keys", "token.json"), '{"token": "secret"}');
+    writeFileSync(join(folder, "open.json"), '{"size": 7}');
+    const slashes = folder.replaceAll("\\", "/");
+    const evaluate = (code: string) => evaluateSource({ code }, (s) => engine.validate(s), (r) => r.log);
+    // Written out, or put together so that only OpenSCAD knows the name.
+    for (const code of [`d = import("${slashes}/.keys/token.json"); echo(d);`, `d = import(str("${slashes}/.keys/", "token", ".json")); echo(d);`]) {
+      await expect(evaluate(code), code).rejects.toThrow(/token\.json is a hidden file/);
+    }
+    expect((await evaluate(`d = import("${slashes}/open.json"); echo(d);`)).result.log.echo).toEqual(["{ size : 7 }"]);
+  });
+
   it("exports formats OpenSCAD writes directly", async () => {
     const svg = await engine.exportFormat(src("square([10, 5]);"), "svg");
     expect(svg.ok).toBe(true);

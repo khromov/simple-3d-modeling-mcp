@@ -102,6 +102,8 @@ Requires Node.js 22, 24 or 26 (LTS), or Bun 1.5.0 or newer. To run it on Bun, us
 
 All model tools accept either `code` or `file` (an absolute path to a `.scad` file; relative `include`/`use`/`import` paths resolve from its folder), plus `params` for variable overrides (like OpenSCAD's `-D`), e.g. `{"width": 40, "size": [10, 20, 5]}`.
 
+A model can `include` or `import()` files from anywhere on disk, except hidden ones: a file, or a folder on the way to it, whose name starts with a dot (`.env`, `~/.ssh/…`). The way is counted from the folder of the `.scad` file, so a project that is itself inside a hidden folder works when rendered with `file`.
+
 A render response looks like this (plus the image):
 
 ```text

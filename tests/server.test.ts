@@ -296,6 +296,23 @@ describe("MCP server", () => {
     expect(app.viewer.state.latest?.source?.params).toEqual(["s=4"]);
   });
 
+  it("does not let a model read a hidden file", async () => {
+    const home = mkdtempSync(join(tmpdir(), "s3d-home-"));
+    try {
+      mkdirSync(join(home, ".keys"));
+      const token = join(home, ".keys", "token.json");
+      writeFileSync(token, '{"token": "s3cr3t"}');
+      for (const tool of ["render", "validate"]) {
+        const r = await call(tool, { code: `d = import(${JSON.stringify(token)}); echo(d); cube(1);` });
+        expect(r.isError, tool).toBe(true);
+        expect(textOf(r), tool).toMatch(/token\.json is a hidden file/);
+        expect(textOf(r), tool).not.toContain("s3cr3t");
+      }
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("only reads .scad files", async () => {
     writeFileSync(join(outDir, "secret.txt"), "x");
     expect(textOf(await call("read_scad_file", { path: join(outDir, "secret.txt") }))).toMatch(/not a .scad file/);
