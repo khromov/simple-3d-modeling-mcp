@@ -54,7 +54,7 @@
   "bugs": {
     "url": "https://github.com/khromov/sketchpad-3d-model-mcp/issues"
   },
-  "author": "mazzanfar",
+  "author": "Stanislav Khromov (https://github.com/khromov)",
   "license": "GPL-2.0",
   "dependencies": {
     "@tmcp/transport-stdio": "^0.5.2",
