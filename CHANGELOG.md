@@ -6,7 +6,7 @@
 ### ⚠ BREAKING CHANGES
 
 * an installed OpenSCAD is no longer used (OPENSCAD_PATH, OPENSCAD_ENGINE and OPENSCAD_WORK_DIR are ignored), and render's colorscheme option and AMF/PDF export are removed.
-* the npm package is now @khromov/simple-3d-modeling-mcp (npx -y @khromov/simple-3d-modeling-mcp); versioning restarts at 1.0.0.
+* the npm package is now sketchpad-3d-model-mcp (npx -y sketchpad-3d-model-mcp); versioning restarts at 1.0.0.
 
 ### Features
 
@@ -108,4 +108,4 @@
 
 ### Build System
 
-* publish as @khromov/simple-3d-modeling-mcp via release-please and npm OIDC ([e0a1303](https://github.com/khromov/sketchpad-3d-model-mcp/commit/e0a1303b27663af2bf7f796f0596ca125e8a11b0))
+* publish as sketchpad-3d-model-mcp via release-please and npm OIDC ([e0a1303](https://github.com/khromov/sketchpad-3d-model-mcp/commit/e0a1303b27663af2bf7f796f0596ca125e8a11b0))
