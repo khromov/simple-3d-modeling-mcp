@@ -318,7 +318,7 @@ class Grid {
 }
 
 /** Where narrow gaps were opened. */
-interface Opened {
+export interface Opened {
   /** Faces between neighbouring cells on either side of a gap, see {@link pairKey}. */
   faces: Set<number>;
   /** Cells left out because the gap runs through them. */
@@ -331,6 +331,8 @@ const pairKey = (cell: number, axis: number): number => cell * 3 + axis;
 /** This many steps from cell to cell around a gap still count as its bottom: then it is a groove, not a slit. */
 const GROOVE_STEPS = 12;
 const MAX_GAP_CHECKS = 1500;
+/** Checks on top of those, for the rows of a gap that start between two samples. */
+const MAX_EXTRA_GAP_CHECKS = 6000;
 const AROUND = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z) => [x, y, z]))).filter((d) => d.some((v) => v !== 0));
 
 /**
@@ -338,8 +340,9 @@ const AROUND = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].ma
  * are: around their bottom the sides hold together anyway. Where the plastic does not
  * connect them within a few cells, the gap is opened: cells that have it inside are left
  * out, and neighbours on either side are kept apart. Returns the smallest gap opened.
+ * Exported for the tests, which need gaps with more places than a quick solve has.
  */
-function openGaps({ n, gaps }: VoxelModel, usable: (cell: number) => boolean, opened: Opened): number | undefined {
+export function openGaps({ n, gaps }: Pick<VoxelModel, "n" | "gaps">, usable: (cell: number) => boolean, opened: Opened): number | undefined {
   const count = gaps.width.length;
   if (count === 0) return undefined;
   const [nx, ny] = n, strides = [1, nx, nx * ny];
@@ -377,38 +380,48 @@ function openGaps({ n, gaps }: VoxelModel, usable: (cell: number) => boolean, op
   for (let i = 0; i < count; i++) (clear[i] && usable(below[i]) && usable(above[i]) ? sure : unsure).push(i);
   const position = (c: number) => [c % nx, Math.floor(c / nx) % ny, Math.floor(c / (nx * ny))];
 
-  // Neighbouring places of one gap have the same answer, so in large gaps one check does for a patch: the
-  // places in a square of `side` cells that lie next to each other, with unbroken plastic on both sides.
-  // Other gaps get checks of their own, also the one that starts where this one ends.
-  const side = Math.ceil(Math.sqrt(sure.length / MAX_GAP_CHECKS));
-  const patch = sure.map((_, k) => k);
-  const patchOf = (k: number): number => (patch[k] === k ? k : (patch[k] = patchOf(patch[k])));
-  if (side > 1) {
+  // Neighbouring places have the same answer, so a sample does for large gaps: every so many places are
+  // checked, in grid order, and a place that is not takes the answer of the one before it in its row: the
+  // same gap one cell back, with unbroken plastic on both sides. That keeps an answer within its gap and
+  // its neighbourhood. In grid order alone, the place after the hinged end of a lid is its free end one
+  // row on, and the place after a groove can be the slit beside it.
+  const every = Math.ceil(sure.length / MAX_GAP_CHECKS);
+  const before = new Int32Array(sure.length).fill(-1);
+  if (every > 1) {
     /** As voxelize() numbers the places: the same gap one cell further is 6 · stride away. */
     const place = (i: number) => (within[i] >= 0 ? within[i] * 6 + 1 : below[i] * 6) + 2 * axisOf(i);
     const known = new Map(sure.map((i, k) => [place(i), k]));
     const joined = (c: number, axis: number) => !blocked.has(c) && !blocked.has(c + strides[axis]) && !apart.has(pairKey(c, axis));
     sure.forEach((i, k) => {
-      const at = position(within[i] >= 0 ? within[i] : below[i]);
-      for (let axis = 0; axis < 3; axis++) {
-        if (axis === axisOf(i) || at[axis] + 1 >= n[axis] || (at[axis] + 1) % side === 0) continue;
-        const next = known.get(place(i) + 6 * strides[axis]);
-        if (next !== undefined && joined(below[i], axis) && joined(above[i], axis)) patch[patchOf(next)] = patchOf(k);
-      }
+      const row = axisOf(i) === 0 ? 1 : 0; // rows run along the first axis that the gap lies in
+      if (position(within[i] >= 0 ? within[i] : below[i])[row] + 1 >= n[row]) return;
+      const next = known.get(place(i) + 6 * strides[row]);
+      if (next !== undefined && next > k && joined(below[i], row) && joined(above[i], row)) before[next] = k;
     });
   }
-  const answers = new Map<number, boolean>();
+  // A row that starts between two samples has nothing to go by and gets a check of its own, as far as the
+  // extra ones go. Beyond that it does as the place before it in grid order, whichever gap that was in.
+  const answer = new Uint8Array(sure.length), since = new Int32Array(sure.length);
   const openAt = new Set<number>();
   let narrowest: number | undefined;
+  let extra = MAX_EXTRA_GAP_CHECKS;
   const separate = (i: number) => {
     openAt.add(within[i] >= 0 ? within[i] : below[i]);
     if (within[i] >= 0) opened.cells.add(within[i]);
     else opened.faces.add(pairKey(below[i], axisOf(i)));
   };
   sure.forEach((i, k) => {
-    let open = answers.get(patchOf(k));
-    if (open === undefined) answers.set(patchOf(k), (open = !connected(below[i], above[i])));
-    if (!open) return;
+    const b = before[k], near = b >= 0 && since[b] + 1 < every;
+    if (k % every === 0 || (!near && extra-- > 0)) {
+      answer[k] = connected(below[i], above[i]) ? 0 : 1;
+    } else if (near) {
+      answer[k] = answer[b];
+      since[k] = since[b] + 1;
+    } else {
+      answer[k] = k > 0 ? answer[k - 1] : 0;
+      since[k] = every; // not an answer to pass on
+    }
+    if (!answer[k]) return;
     separate(i);
     narrowest = Math.min(narrowest ?? Infinity, width[i]);
   });

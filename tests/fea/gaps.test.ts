@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { solveModel } from "../../src/fea/solver.js";
+import { openGaps, solveModel } from "../../src/fea/solver.js";
 import { facingOutward, type Mesh } from "../../src/geometry/mesh.js";
 import { resolveFaces } from "../../src/lab/faces.js";
 import type { StressResult, Vec3 } from "../../src/lab/types.js";
@@ -100,6 +100,65 @@ describe("narrow gaps", () => {
     expect(maxDeflection.value).toBeGreaterThan(0.6 * theory);
     expect(maxDeflection.value).toBeLessThan(theory);
     expect(warnings.join("\n")).toMatch(/Gaps from 0\.30 mm/);
+  });
+
+  describe("with more places than are checked one by one", () => {
+    /** Two slabs one cell thick, side by side along X, with a gap between them wherever `gapAt` says so. */
+    function slabs(ny: number, nz: number, gapAt: (y: number, z: number) => boolean) {
+      const below: number[] = [];
+      for (let z = 0; z < nz; z++) for (let y = 0; y < ny; y++) if (gapAt(y, z)) below.push(2 * (y + ny * z));
+      const count = below.length;
+      const gaps = { below: Int32Array.from(below), above: Int32Array.from(below, (c) => c + 1), within: new Int32Array(count).fill(-1), width: new Float32Array(count).fill(0.3), clear: new Uint8Array(count).fill(1) };
+      return { model: { n: [2, ny, nz] as [number, number, number], gaps }, count };
+    }
+    /** The heights (z) at which the gap between the slabs was opened, and how many places at each. */
+    function openedAt(ny: number, faces: Set<number>): Map<number, number> {
+      const rows = new Map<number, number>();
+      for (const face of faces) {
+        const z = Math.floor((face - (face % 3)) / 3 / 2 / ny);
+        rows.set(z, (rows.get(z) ?? 0) + 1);
+      }
+      return rows;
+    }
+
+    it("opens a slit from the height where its sides no longer hold together, in every row", () => {
+      // The slabs are joined in their two lowest rows. Just above, the plastic still connects the sides within a few cells.
+      const open = (ny: number) => {
+        const { model: slit, count } = slabs(ny, 100, (_, z) => z >= 2);
+        const opened = { faces: new Set<number>(), cells: new Set<number>() };
+        expect(openGaps(slit, () => true, opened)).toBeCloseTo(0.3, 5);
+        return { count, rows: openedAt(ny, opened.faces) };
+      };
+      // With few places every one is checked: that is the answer.
+      const few = open(10);
+      expect(few.count).toBeLessThan(1500);
+      const from = Math.min(...few.rows.keys());
+      expect(from).toBeGreaterThan(2);
+      expect([...few.rows.entries()].sort((a, b) => a[0] - b[0])).toEqual(Array.from({ length: 100 - from }, (_, k) => [from + k, 10]));
+      // With many, most take the answer of a place beside them. The slit must open at the same height, all along.
+      const many = open(101);
+      expect(many.count).toBeGreaterThan(6 * 1500);
+      expect([...many.rows.entries()].sort((a, b) => a[0] - b[0])).toEqual(Array.from({ length: 100 - from }, (_, k) => [from + k, 101]));
+    });
+
+    it("checks a limited number of places, however the gaps are broken up", () => {
+      // 40 000 gaps of one place each, none beside another: no answer can be passed on.
+      const { model: scattered, count } = slabs(400, 400, (y, z) => y % 2 === 0 && z % 2 === 0);
+      let asked = 0;
+      const usable = (cell: number) => {
+        asked++;
+        const y = Math.floor(cell / 2) % 400, z = Math.floor(cell / 800);
+        return y % 2 === 0 && z % 2 === 0;
+      };
+      const opened = { faces: new Set<number>(), cells: new Set<number>() };
+      openGaps(scattered, usable, opened);
+      expect(count).toBe(40_000);
+      // Two questions per place to tell whether it has plastic on both sides, then at most five per check:
+      // 1500 samples and 6000 extra checks. Checking every place would take 200 000.
+      expect(asked - 2 * count).toBeLessThanOrEqual(5 * 7500);
+      // All of them are open, also those that went by the place before them.
+      expect(opened.faces.size).toBe(count);
+    });
   });
 
   it("keeps pieces apart that only touch along an edge", () => {
