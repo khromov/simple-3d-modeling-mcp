@@ -19,12 +19,12 @@ describe("launch", () => {
   });
 
   it("says when a program is missing or stops with an error", async () => {
-    await expect(launch(join(dir, "no-such-slicer"), [], "linux")).rejects.toThrow(/ENOENT/);
+    await expect(launch(join(dir, "no-such-slicer"), [], "linux")).rejects.toThrow(/ENOENT|not found/);
     for (const os of ["linux", "darwin", "win32"] as const) await expect(run("process.exit(3)", os)).rejects.toThrow(/exit code 3/);
   });
 
   it("goes by the exit code of a launcher, however long it takes", async () => {
     await expect(run("setTimeout(() => process.exit(1), 1500)", "darwin")).rejects.toThrow(/exit code 1/);
-    await expect(run("", "darwin")).resolves.toBeUndefined();
+    await expect(run("process.exit(0)", "darwin")).resolves.toBeUndefined();
   });
 });

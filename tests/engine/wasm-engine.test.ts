@@ -7,6 +7,13 @@ import type { Params } from "../../src/engine/types.js";
 import { WasmEngine } from "../../src/engine/wasm-engine.js";
 import { computeStats } from "../../src/geometry/stats.js";
 
+// Bun does not notice when a test changes HOME.
+const homeFolder = vi.hoisted(() => ({ path: undefined as string | undefined }));
+vi.mock("node:os", async (original) => {
+  const os = await original<typeof import("node:os")>();
+  return { ...os, homedir: () => homeFolder.path ?? os.homedir() };
+});
+
 const src = (code: string) => prepareSource({ code });
 
 describe("WasmEngine", () => {
@@ -112,8 +119,7 @@ describe("WasmEngine", () => {
 
   it("finds files by their full path, from the home folder, and by names the code puts together", async () => {
     const home = join(dir, "home");
-    vi.stubEnv("HOME", home);
-    vi.stubEnv("USERPROFILE", home); // Windows
+    homeFolder.path = home;
     try {
       mkdirSync(join(home, "lib"), { recursive: true });
       const stl = await engine.exportFormat(src("cube(7);"), "stl");
@@ -148,7 +154,7 @@ describe("WasmEngine", () => {
       writeFileSync(file, 'f = "m.stl"; import(f);');
       expect(await size({ file }, { f: "lib/part2.stl" })).toEqual(found);
     } finally {
-      vi.unstubAllEnvs();
+      homeFolder.path = undefined;
     }
   });
 
