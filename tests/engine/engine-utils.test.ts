@@ -1,11 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, posix } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { UserError } from "../../src/errors.js";
 import { formatLog, parseLog, rewritePaths } from "../../src/engine/output.js";
 import { paramArgs, stableParams } from "../../src/engine/params.js";
-import { collectDependencies, prepareSource, resolveScadPath } from "../../src/engine/source.js";
+import { codeOnly, collectDependencies, mountedCode, prepareSource, resolveScadPath } from "../../src/engine/source.js";
 import { toVfsPath } from "../../src/engine/vfs.js";
 
 describe("parseLog", () => {
@@ -153,18 +153,32 @@ describe("prepareSource", () => {
     expect(prepareSource({ file: join(dir, "main.scad") }).hash).not.toBe(before);
   });
 
-  it("finds files that a call names after other arguments, next to the calling file or else the main one", () => {
+  it("finds files that a call names after other arguments, next to the file that calls", () => {
     mkdirSync(join(dir, "names", "lib"), { recursive: true });
     for (const name of ["a.stl", "b.stl", "c.stl", "lib/b.stl"]) writeFileSync(join(dir, "names", name), name);
     writeFileSync(join(dir, "names", "lib", "lib.scad"), 'module b() import("b.stl");\nmodule c() import(convexity = 2, file = "c.stl");\n');
     const main = join(dir, "names", "main.scad");
     writeFileSync(main, 'use <lib/lib.scad>\nimport(convexity = 3, file = "a.stl");\n');
     const found = (missing?: string[]) => prepareSource({ file: main }, missing).deps.map((d) => d.mount.slice(posix.dirname(toVfsPath(main)).length + 1)).sort();
-    expect(found()).toEqual(["a.stl", "c.stl", "lib/b.stl", "lib/lib.scad"]);
-    // Where OpenSCAD looked for a name that only it knows: found there, or else next to the main file.
+    // c.stl is next to the main file only, where OpenSCAD does not look for what lib.scad imports.
+    expect(found()).toEqual(["a.stl", "lib/b.stl", "lib/lib.scad"]);
+    // Where OpenSCAD looked for a name that only it knows: found there, or not at all.
     const at = (name: string) => toVfsPath(join(dir, "names", name));
-    expect(found([at("b.stl"), at("no.stl")])).toEqual(["a.stl", "b.stl", "c.stl", "lib/b.stl", "lib/lib.scad"]);
-    expect(found([at("lib/a.stl")])).toEqual(found());
+    expect(found([at("b.stl"), at("no.stl")])).toEqual(["a.stl", "b.stl", "lib/b.stl", "lib/lib.scad"]);
+    expect(found([at("lib/c.stl")])).toEqual(found());
+  });
+
+  it("takes the file of a call, not another argument that is a string", () => {
+    mkdirSync(join(dir, "args"), { recursive: true });
+    for (const name of ["plate", "mesh.stl"]) writeFileSync(join(dir, "args", name), name);
+    const main = join(dir, "args", "main.scad");
+    const deps = (code: string) => {
+      writeFileSync(main, code);
+      return prepareSource({ file: main }).deps.map((d) => d.path);
+    };
+    expect(deps('import(layer = "plate", file = "mesh.stl");\n')).toEqual([]); // found when OpenSCAD asks for it
+    expect(deps('import(file = "mesh.stl", layer = "plate");\n')).toEqual([join(dir, "args", "mesh.stl")]);
+    expect(deps('import( /* the part */ "mesh.stl", convexity = 2);\n')).toEqual([join(dir, "args", "mesh.stl")]);
   });
 
   it("leaves files alone that the code only mentions", () => {
@@ -172,13 +186,36 @@ describe("prepareSource", () => {
     truncateSync(join(dir, "big.stl"), 65 * 1024 * 1024);
     writeFileSync(join(dir, "mentions.scad"), '// fits around "big.stl"\necho("big.stl");\nf = "big.stl";\ncube(1);\n');
     expect(prepareSource({ file: join(dir, "mentions.scad") }).deps).toEqual([]);
+    // Code that is commented out, or that a string quotes, is not code.
+    for (const code of [
+      '// import("big.stl");\ncube(1);\n',
+      '/* include <big.stl>\n   import("big.stl"); */\ncube(1);\n',
+      'echo("include <big.stl>");\nx = "say \\"import(\\"big.stl\\")";\ncube(1); // surface("big.stl")\n',
+    ]) {
+      writeFileSync(join(dir, "mentions.scad"), code);
+      expect(prepareSource({ file: join(dir, "mentions.scad") }).deps, code).toEqual([]);
+    }
     writeFileSync(join(dir, "mentions.scad"), 'import("big.stl");\n');
     expect(() => prepareSource({ file: join(dir, "mentions.scad") })).toThrow(/too large/);
   });
 
-  it("only resolves absolute references for inline code", () => {
-    expect(collectDependencies('include <parts/a.scad>\n')).toEqual([]);
-    expect(collectDependencies(`include <${join(dir, "parts", "a.scad")}>\n`).length).toBeGreaterThan(0);
+  it("reads what include names as a path: no comment or string starts in it", () => {
+    mkdirSync(join(dir, "odd", "lib"), { recursive: true });
+    writeFileSync(join(dir, "odd", "lib", "a.scad"), "x = 1;\n");
+    writeFileSync(join(dir, "odd", "main.scad"), "use\n  <lib//a.scad> // the lib\n");
+    expect(prepareSource({ file: join(dir, "odd", "main.scad") }).deps.map((d) => d.path)).toEqual([join(dir, "odd", "lib", "a.scad")]);
+    // What is left of code, with every character where it was: a string keeps its quotes, an open one gets its last.
+    const left = codeOnly('include <my "lib"//a.scad> // the "lib"\nx = "a\\"b"; /* "c"\n */ y = "open');
+    const gap = (n: number) => " ".repeat(n);
+    expect(left).toBe(`include <my "lib"//a.scad>${gap(13)}\nx = "${gap(4)}";${gap(7)}\n${gap(4)}y = "${gap(3)}"`);
+  });
+
+  it("points only real includes at the mounted file", () => {
+    // Like C:\ on Windows, ~ is a path that only this computer understands. Nothing is read here.
+    const lib = join(homedir(), "elsewhere", "lib.scad");
+    const deps = [{ path: lib, mount: toVfsPath(lib), data: new Uint8Array() }];
+    const code = (real: string) => `// include <~/elsewhere/lib.scad>\necho("use <~/elsewhere/lib.scad>"); /* use <~/elsewhere/lib.scad> */\ninclude <${real}>\nuse <${real}>\n`;
+    expect(mountedCode(code("~/elsewhere/lib.scad"), undefined, deps)).toBe(code(toVfsPath(lib)));
   });
 });
 

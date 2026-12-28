@@ -167,6 +167,32 @@ describe("WasmEngine", () => {
     }
   });
 
+  it("looks for an imported file next to the file that imports it, as OpenSCAD does", async () => {
+    const folder = join(dir, "nested");
+    mkdirSync(join(folder, "lib"), { recursive: true });
+    const stl = (await engine.exportFormat(src("cube(7);"), "stl")).bytes!;
+    writeFileSync(join(folder, "part.stl"), stl);
+    writeFileSync(join(folder, "plate"), "not a model");
+    const file = join(folder, "main.scad");
+    const evaluate = async (main: string, lib: string) => {
+      writeFileSync(file, main);
+      writeFileSync(join(folder, "lib", "sub.scad"), lib);
+      const { src: used, result } = await evaluateSource({ file }, (s) => engine.computeMesh(s), (r) => r.log);
+      return { ok: result.ok, read: used.deps.map((d) => d.path).filter((p) => !p.endsWith(".scad")), warnings: result.log.warnings.join("\n") };
+    };
+    // The file is next to main.scad only: OpenSCAD does not find it from lib/, so it is not read either.
+    for (const lib of ['module m() import("part.stl");\n', 'module m() { f = "part.stl"; import(f); }\n']) {
+      for (const how of ["use", "include"]) {
+        const r = await evaluate(`${how} <lib/sub.scad>\nm();\n`, lib);
+        expect(r, `${how}: ${lib}`).toMatchObject({ ok: false, read: [] });
+        expect(r.warnings).toMatch(/Can't open import file '.*lib\/part\.stl'/);
+      }
+    }
+    expect(await evaluate("use <lib/sub.scad>\nm();\n", 'module m() import("../part.stl");\n')).toMatchObject({ ok: true, read: [join(folder, "part.stl")] });
+    // An argument that is not the file is not read, and the file is still found.
+    expect(await evaluate('import(convexity = "plate", file = "part.stl");\n', "")).toMatchObject({ ok: true, read: [join(folder, "part.stl")] });
+  });
+
   it("finds files of every format by a name that only OpenSCAD knows", async () => {
     const folder = join(dir, "formats");
     mkdirSync(folder, { recursive: true });
