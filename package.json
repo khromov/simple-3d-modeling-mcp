@@ -55,19 +55,19 @@
   "author": "mazzanfar",
   "license": "GPL-2.0",
   "dependencies": {
-    "@tmcp/transport-stdio": "^0.5.1",
+    "@tmcp/transport-stdio": "^0.5.2",
     "tmcp": "^1.20.1",
-    "ws": "^8.23.0",
+    "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tmcp/transport-in-memory": "^0.1.1",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "adm-zip": "^0.6.1",
     "dejavu-fonts-ttf": "^2.37.3",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22.23.4 <23 || >=24.22.1 <25 || >=26.13.1 <27"
