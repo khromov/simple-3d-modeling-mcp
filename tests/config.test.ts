@@ -44,6 +44,14 @@ describe("readConfig", () => {
     expect(warnings).toHaveLength(2);
   });
 
+  it("warns about a switch that is neither on nor off", () => {
+    const { config, warnings } = readConfig({ OPENSCAD_AUTO_OPEN_VIEWER: "never" });
+    expect(config.autoOpenViewer).toBe(true);
+    expect(warnings).toEqual(['Ignoring OPENSCAD_AUTO_OPEN_VIEWER="never" (expected true or false).']);
+    for (const value of ["0", "off", "No", "FALSE"]) expect(readConfig({ OPENSCAD_AUTO_OPEN_VIEWER: value })).toMatchObject({ config: { autoOpenViewer: false }, warnings: [] });
+    for (const value of ["1", "on", "Yes", "TRUE"]) expect(readConfig({ OPENSCAD_AUTO_OPEN_VIEWER: value })).toMatchObject({ config: { autoOpenViewer: true }, warnings: [] });
+  });
+
   it("clamps the timeout", () => {
     expect(readConfig({ OPENSCAD_TIMEOUT: "1" }).config.timeoutMs).toBe(5_000);
     expect(readConfig({ OPENSCAD_TIMEOUT: "99999" }).config.timeoutMs).toBe(3_600_000);
