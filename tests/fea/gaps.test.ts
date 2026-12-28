@@ -5,7 +5,7 @@ import { resolveFaces } from "../../src/lab/faces.js";
 import type { StressResult, Vec3 } from "../../src/lab/types.js";
 import { box, merge } from "../helpers/meshes.js";
 import { extrude } from "../physics/shapes.js";
-import { model } from "./fixtures.js";
+import { E, model } from "./fixtures.js";
 
 const balance = ({ summary: s }: StressResult) => Math.hypot(...s.applied.map((v, k) => v + s.reaction[k])) / Math.hypot(...s.applied);
 
@@ -51,6 +51,55 @@ describe("narrow gaps", () => {
     const plain = beam(box([0, 0, 0], [60, 6, 15]));
     expect(groove.warnings.join("\n")).not.toMatch(/Gaps/);
     expect(groove.maxDeflection.value / plain.maxDeflection.value).toBeCloseTo(1, 1);
+  });
+
+  it.each([
+    ["X", "front", "back", merge(box([0, 0, 0], [1.2, 20, 30]), box([0, 20.3, 0], [1.2, 40, 30]))],
+    ["Y", "bottom", "top", merge(box([0, 0, 0], [30, 1.2, 20]), box([0, 0, 20.3], [30, 1.2, 40]))],
+    ["Z", "left", "right", merge(box([0, 0, 0], [20, 30, 1.2]), box([20.3, 0, 0], [40, 30, 1.2]))],
+  ] as const)("keeps two sheets apart that are one cell thick along %s", (_, held, pulled, mesh) => {
+    expect(() => solveModel(mesh, model({
+      maxCells: 600,
+      supports: [{ kind: "fixed", region: resolveFaces(mesh, { side: held }) }],
+      loads: [{ region: resolveFaces(mesh, { side: pulled }), force: [1, 1, 1] }],
+    }))).toThrow(/not connected to any support/);
+  });
+
+  // From here on the gaps have more places than are checked one by one.
+  it("tells a slit from the groove beside it", () => {
+    // A groove 6 mm deep, and 20 mm further a slit of the same width that cuts the end off.
+    const mesh = merge(extrude([[0, 0], [80, 0], [80, 10], [60.3, 10], [60.3, 4], [60, 4], [60, 10], [0, 10]], 100), box([80.3, 0, 0], [100, 10, 100]));
+    expect(() => solveModel(mesh, model({
+      maxCells: 100_000,
+      supports: [{ kind: "fixed", region: resolveFaces(mesh, { side: "left" }) }],
+      loads: [{ region: resolveFaces(mesh, { side: "right" }), force: [0, -5, 0] }],
+    }))).toThrow(/not connected to any support/);
+  });
+
+  it("tells a loose strip from the strips beside it that are held", () => {
+    // Strips 0.3 mm above a plate, 0.5 mm apart. Every other one is joined to the plate at its end.
+    const strips = [box([0, 0, 0], [100, 40, 3])];
+    for (let x = 0; x < 100; x += 10) strips.push(box([x, 0, 3.3], [x + 4.5, 40, 6]), box([x, 0, 3], [x + 4.5, 4, 3.3]), box([x + 5, 0, 3.3], [x + 9.5, 40, 6]));
+    const mesh = merge(...strips);
+    expect(() => solveModel(mesh, model({
+      maxCells: 18_000,
+      supports: [{ kind: "fixed", region: resolveFaces(mesh, { side: "bottom" }) }],
+      loads: [{ region: resolveFaces(mesh, { box: { min: [5, 0, 6], max: [9.5, 40, 6] } }), force: [0, 0, -5] }],
+    }))).toThrow(/not connected to any support/);
+  });
+
+  it("lets a lid that is joined along one edge swing at the other", () => {
+    const mesh = merge(box([0, 0, 0], [59, 31, 3]), box([0, 0, 3.3], [59, 31, 6]), box([55, 0, 3], [59, 31, 3.3]));
+    const { maxDeflection, warnings } = solveModel(mesh, model({
+      maxCells: 9000,
+      supports: [{ kind: "fixed", region: resolveFaces(mesh, { side: "bottom" }) }],
+      loads: [{ region: resolveFaces(mesh, { box: { min: [0, 0, 6], max: [5, 31, 6] } }), force: [0, 0, 2] }],
+    })).summary;
+    // A plate of 31 × 2.7 mm held at 55 mm and lifted 52.5 mm from there. The gap counts as closed for its last few cells.
+    const theory = (2 * 52.5 ** 2 * (3 * 55 - 52.5)) / (6 * E * ((31 * 2.7 ** 3) / 12));
+    expect(maxDeflection.value).toBeGreaterThan(0.6 * theory);
+    expect(maxDeflection.value).toBeLessThan(theory);
+    expect(warnings.join("\n")).toMatch(/Gaps from 0\.30 mm/);
   });
 
   it("keeps pieces apart that only touch along an edge", () => {

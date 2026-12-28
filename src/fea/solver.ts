@@ -231,7 +231,7 @@ class Grid {
           if (this.part[at[i] >> 3] !== this.part[at[j] >> 3]) continue;
           // Next to a gap only cells that meet face to face, on the same side, hold together.
           if (gaps.has(g)) {
-            const axis = strides.indexOf(Math.abs(a - b));
+            const axis = strides.lastIndexOf(Math.abs(a - b)); // the last: an axis with one cell has the stride of the next
             const sameFace = [1, 2, 4].includes((at[i] & 7) ^ (at[j] & 7));
             if (axis < 0 || !sameFace || faces.has(pairKey(Math.min(a, b), axis))) continue;
           }
@@ -343,10 +343,13 @@ function openGaps({ n, gaps }: VoxelModel, usable: (cell: number) => boolean, op
   const count = gaps.width.length;
   if (count === 0) return undefined;
   const [nx, ny] = n, strides = [1, nx, nx * ny];
+  const { below, above, within, width, clear } = gaps;
+  /** The axis a gap lies across. Where the grid is one cell thick, two axes have the same stride: the gap is across the second. */
+  const axisOf = (i: number) => strides.lastIndexOf((above[i] - below[i]) / (within[i] >= 0 ? 2 : 1));
   const blocked = new Set<number>(), apart = new Set<number>();
   for (let i = 0; i < count; i++) {
-    if (gaps.within[i] >= 0) blocked.add(gaps.within[i]);
-    else apart.add(pairKey(gaps.below[i], strides.indexOf(gaps.above[i] - gaps.below[i])));
+    if (within[i] >= 0) blocked.add(within[i]);
+    else apart.add(pairKey(below[i], axisOf(i)));
   }
   const connected = (from: number, to: number): boolean => {
     const seen = new Set([from]);
@@ -370,20 +373,41 @@ function openGaps({ n, gaps }: VoxelModel, usable: (cell: number) => boolean, op
     }
     return false;
   };
-  // Neighbouring places have the same answer, so a sample does for large gaps.
-  const { below, above, within, width, clear } = gaps;
   const sure: number[] = [], unsure: number[] = [];
   for (let i = 0; i < count; i++) (clear[i] && usable(below[i]) && usable(above[i]) ? sure : unsure).push(i);
-  const every = Math.ceil(sure.length / MAX_GAP_CHECKS);
+  const position = (c: number) => [c % nx, Math.floor(c / nx) % ny, Math.floor(c / (nx * ny))];
+
+  // Neighbouring places of one gap have the same answer, so in large gaps one check does for a patch: the
+  // places in a square of `side` cells that lie next to each other, with unbroken plastic on both sides.
+  // Other gaps get checks of their own, also the one that starts where this one ends.
+  const side = Math.ceil(Math.sqrt(sure.length / MAX_GAP_CHECKS));
+  const patch = sure.map((_, k) => k);
+  const patchOf = (k: number): number => (patch[k] === k ? k : (patch[k] = patchOf(patch[k])));
+  if (side > 1) {
+    /** As voxelize() numbers the places: the same gap one cell further is 6 · stride away. */
+    const place = (i: number) => (within[i] >= 0 ? within[i] * 6 + 1 : below[i] * 6) + 2 * axisOf(i);
+    const known = new Map(sure.map((i, k) => [place(i), k]));
+    const joined = (c: number, axis: number) => !blocked.has(c) && !blocked.has(c + strides[axis]) && !apart.has(pairKey(c, axis));
+    sure.forEach((i, k) => {
+      const at = position(within[i] >= 0 ? within[i] : below[i]);
+      for (let axis = 0; axis < 3; axis++) {
+        if (axis === axisOf(i) || at[axis] + 1 >= n[axis] || (at[axis] + 1) % side === 0) continue;
+        const next = known.get(place(i) + 6 * strides[axis]);
+        if (next !== undefined && joined(below[i], axis) && joined(above[i], axis)) patch[patchOf(next)] = patchOf(k);
+      }
+    });
+  }
+  const answers = new Map<number, boolean>();
   const openAt = new Set<number>();
-  let open = false, narrowest: number | undefined;
+  let narrowest: number | undefined;
   const separate = (i: number) => {
     openAt.add(within[i] >= 0 ? within[i] : below[i]);
     if (within[i] >= 0) opened.cells.add(within[i]);
-    else opened.faces.add(pairKey(below[i], strides.indexOf(above[i] - below[i])));
+    else opened.faces.add(pairKey(below[i], axisOf(i)));
   };
   sure.forEach((i, k) => {
-    if (k % every === 0) open = !connected(below[i], above[i]);
+    let open = answers.get(patchOf(k));
+    if (open === undefined) answers.set(patchOf(k), (open = !connected(below[i], above[i])));
     if (!open) return;
     separate(i);
     narrowest = Math.min(narrowest ?? Infinity, width[i]);
@@ -391,9 +415,9 @@ function openGaps({ n, gaps }: VoxelModel, usable: (cell: number) => boolean, op
   // At the rim of the part and along slanted gaps there is too little to go by: do as the places next to it.
   for (let round = 0; round < 3 && openAt.size > 0; round++) {
     for (const i of unsure) {
-      const c = within[i] >= 0 ? within[i] : below[i];
-      if (openAt.has(c)) separate(i);
-      else for (const [x, y, z] of AROUND) if (openAt.has(c + x + nx * (y + ny * z))) { separate(i); break; }
+      const c = within[i] >= 0 ? within[i] : below[i], at = position(c);
+      const next = ([x, y, z]: number[]) => [x, y, z].every((d, k) => at[k] + d >= 0 && at[k] + d < n[k]) && openAt.has(c + x + nx * (y + ny * z));
+      if (openAt.has(c) || AROUND.some(next)) separate(i);
     }
   }
   return narrowest;
