@@ -274,6 +274,17 @@ describe("setups that need attention", () => {
     expect(() => solveModel(loose, model({ maxCells: 2000, supports: [fixed], loads: [{ region: patch([60, 0, 10], [20, 0, 0], [0, 20, 0]), force: [0, 0, -5] }] }))).toThrow(/not connected to any support/);
   });
 
+  it("says so when a load is on a face that the print leaves open", () => {
+    // Walls only: no top, no bottom, nothing inside. A finer grid would not put plastic under the load.
+    const open = { print: { ...SOLID, walls: 1, topBottomLayers: 0, infill: 0 }, infillStiffness: 0, maxCells: 2000 };
+    const fixed = { kind: "fixed" as const, region: patch([0, 0, 0], [0, 0, 10], [0, 20, 0]) };
+    expect(() => solveModel(block, model({ ...open, supports: [fixed], loads: [{ region: patch([0, 0, 10], [40, 0, 0], [0, 20, 0]), force: [0, 0, -5] }] })))
+      .toThrow(/face that the print leaves open: with 0 top\/bottom layers and 0% infill/);
+    // On the wall it is carried.
+    const onWall = solveModel(block, model({ ...open, supports: [fixed], loads: [{ region: patch([40, 0, 0], [0, 20, 0], [0, 0, 10]), force: [0, 0, -5] }] }));
+    expect(balance(onWall)).toBeLessThan(1e-3);
+  });
+
   it("puts small patches exactly where they are, also inside one cell", () => {
     // A 1 mm patch on 2.5 mm cells: the bending moment follows from its true position.
     const at = 33.3;

@@ -557,7 +557,17 @@ function setUp(mesh: Mesh, model: StressModel, maxCells: number): Setup {
     for (let i = 0; i < s.count; i++) {
       const e = grid.locate(s.points, i * 3, s.normals);
       if (e === -2) throw new UserError("A load pushes on a piece that is not connected to any support. Connect the pieces in the model, or support that piece too.");
-      if (e < 0) throw new UserError("A load is on a detail too thin for this grid. Use a higher quality setting.");
+      if (e < 0) {
+        // Solid in the model, but nothing in the print: a face without top or bottom layers, and no infill behind it.
+        const at = [0, 1, 2].map((k) => Math.min(voxels.n[k] - 1, Math.max(0, Math.floor((s.points[i * 3 + k] - voxels.origin[k]) / voxels.h[k] - s.normals[i * 3 + k] * 0.01))));
+        const c = at[0] + voxels.n[0] * (at[1] + voxels.n[1] * at[2]);
+        if (voxels.fill[c] >= MIN_FILL && scale[c] < MIN_SCALE && !opened.cells.has(c)) {
+          throw new UserError(
+            `A load is on a face that the print leaves open: with ${print.topBottomLayers} top/bottom layers and ${print.infill}% infill there is no plastic behind it. Print it with top and bottom layers or with infill, or put the load on a wall.`,
+          );
+        }
+        throw new UserError("A load is on a detail too thin for this grid. Use a higher quality setting.");
+      }
       grid.weights(e, s.points, i * 3, w8, 0);
       for (let a = 0; a < 8; a++) {
         const node = cells.corners[e * 8 + a] * 3, f = (w8[a] * s.areas[i]) / area;
