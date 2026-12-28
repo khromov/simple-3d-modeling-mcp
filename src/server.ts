@@ -20,8 +20,8 @@ import { UserError } from "./errors.js";
 import { DEFAULT_FACE_COLOR, isDefaultColor, mergeMeshes, type Mesh } from "./geometry/mesh.js";
 import { computeStats, fmtMm, formatStats } from "./geometry/stats.js";
 import { write3mf, writeBinaryStl, writeObj, writeOff } from "./geometry/writers.js";
-import { MATERIALS } from "./lab/materials.js";
-import { collides, mainColor, massOf, OBJECT_COLORS, objectMass, overlapVolume, placeMesh, type PlacedObject } from "./lab/objects.js";
+import { DEFAULT_PRINT, MATERIALS } from "./lab/materials.js";
+import { collides, layOut, mainColor, massOf, OBJECT_COLORS, objectMass, overlapVolume, placeMesh, type PlacedObject } from "./lab/objects.js";
 import { renderStressPng } from "./lab/picture.js";
 import { describePrint, describeResult, describeSetup, materialTable } from "./lab/report.js";
 import { changePrint, loadSchema, printSchema, supportSchema, vec3, vec3Of } from "./lab/setup.js";
@@ -32,6 +32,7 @@ import { bundledLibraries, bundledLibraryVersion, PACKAGE_NAME, PACKAGE_VERSION 
 import { PhysicsService } from "./physics/physics-service.js";
 import type { TableTest } from "./physics/physics-worker.js";
 import { tableScene } from "./physics/tests.js";
+import { MAX_THINGS } from "./physics/world.js";
 import { parseView, resolvePreset, VIEW_HELP, VIEW_NAMES, type PresetView } from "./rendering/camera.js";
 import { renderMultiView, renderTurntable, TurntableTooLargeError } from "./rendering/previews.js";
 import { renderMeshPng, THEME } from "./rendering/software-renderer.js";
@@ -333,13 +334,13 @@ export function createServer(opts: CreateServerOptions): AppServer {
   }
 
   /** Adds the model to the viewer's history, without needing the viewer to run. */
-  function record(model: Model, src: PreparedSource, title?: string, params?: Params): ModelVersion {
+  function record(model: Model, src: PreparedSource, title?: string, params?: Params, objects?: PlacedObject[]): ModelVersion {
     const overrides = paramAssignments(params);
     const source = { code: src.code, file: src.path ? basename(src.path) : undefined, params: overrides.length ? overrides : undefined };
     // Looking at or testing the same model again without a title must not rename it.
     const latest = viewer.state.latest;
     const known = latest?.key === model.key ? latest.title : defaultTitle(src);
-    return viewer.pushModel({ mesh: model.mesh, stats: model.stats, is2D: model.is2D, title: title?.trim() || known, key: model.key, source });
+    return viewer.pushModel({ mesh: model.mesh, stats: model.stats, is2D: model.is2D, title: title?.trim() || known, key: model.key, source, objects });
   }
 
   /** Starts the viewer, and opens it in the browser the first time. */
@@ -385,9 +386,14 @@ export function createServer(opts: CreateServerOptions): AppServer {
     const lines: string[] = [];
     for (const o of version.objects) {
       if (o.overlap === undefined) o.overlap = await overlapVolume(engine, version.mesh, o.mesh);
-      if (o.tableProblem === undefined) o.tableProblem = await findTableProblem(o, version);
+      if (o.tableProblem === undefined) {
+        // Copies share the answer: it depends on the shape, not on the place.
+        const copy = version.objects.find((p) => p.entry === o.entry && p.tableProblem !== undefined);
+        o.tableProblem = copy ? copy.tableProblem : await findTableProblem(o, version);
+      }
       const fit =
-        o.overlap === null ? "could not check whether it fits (is its shape closed?)"
+        o.anywhere ? "on a free place beside the model"
+        : o.overlap === null ? "could not check whether it fits (is its shape closed?)"
         : collides(o.overlap, version.mesh, o.mesh) ? `DOES NOT FIT: cuts ${o.overlap >= 1000 ? `${(o.overlap / 1000).toFixed(2)} cm³` : `${o.overlap.toFixed(1)} mm³`} into the model`
         : "fits: does not cut into the model";
       const table = o.tableProblem ? ` · CANNOT GO ON THE VIEWER'S TABLE: "${o.tableProblem}" The user gets this error in the Try it tab. Simplify the object, without details thinner than 0.1 mm.` : "";
@@ -396,6 +402,12 @@ export function createServer(opts: CreateServerOptions): AppServer {
       lines.push(`- ${o.name}: ${range} · ${(massOf(o, viewer.lab.setup(version.version).print).mass * 1000).toFixed(0)} g · ${o.held ? "moves with the model" : "loose"} · ${fit}${table}`);
     }
     return lines.join("\n");
+  }
+
+  /** Whether two things are in each other's way where they are now. What cannot be compared counts as in the way. */
+  async function clash(a: Mesh, b: Mesh): Promise<boolean> {
+    const overlap = await overlapVolume(engine, a, b);
+    return overlap === null || collides(overlap, a, b);
   }
 
   // -- Resources ------------------------------------------------------------
@@ -646,22 +658,35 @@ export function createServer(opts: CreateServerOptions): AppServer {
       name: "show_with_model",
       title: "Show other objects with the model",
       description:
-        "Show one or more other OpenSCAD objects together with the current model, for example a phone inside the phone case you made, a plant in a pot or a lid on a box. Checks whether each one fits, meaning whether it cuts into the model, and whether the viewer's table can take it. They appear in the viewer and on its table, stay while you improve the model, and are never part of the model, its export or its force test. Each call replaces the earlier objects; an empty list removes them.",
+        "Show other OpenSCAD objects together with the model, for example a phone inside the phone case you made, a plant in a pot, or a box with its lid and the things that go into it. This is the way to put several separate things on the table of the viewer's Try it tab: each object with a `count` or with moves_with_model: false is a body of its own there, which the user can pick up by itself. Checks whether each one fits, meaning whether it cuts into the model, and whether the table can take it. They stay while you improve the model, and are never part of the model, its export or its force test. Each call replaces the earlier objects; an empty list removes them.",
       schema: z.object({
+        code: z.string().optional().describe("OpenSCAD source code of the model itself, to render it in the same call. Leave out `code` and `file` to use the current model."),
+        file: z.string().optional().describe("The model itself as an absolute path to a .scad file, instead of `code`"),
+        params: paramsSchema,
+        title: titleSchema,
         objects: z
           .array(
             z.object({
               name: z.string().min(1).max(40).describe('What it is, e.g. "Phone"'),
               ...sourceShape,
               params: paramsSchema,
-              position: vec3.optional().describe("Where its origin goes, in the model's coordinates, mm (default [0, 0, 0])"),
+              count: z
+                .number()
+                .int()
+                .min(1)
+                .max(MAX_THINGS - 1)
+                .optional()
+                .describe("How many of it to put on the table, each a separate thing. Implies moves_with_model: false."),
+              position: vec3
+                .optional()
+                .describe("Where its origin goes, in the model's coordinates, mm. Default: [0, 0, 0], but a separate thing that would be in the way there goes on a free place beside the model, as do all copies after the first."),
               rotation: angles.optional().describe("Turned first, in degrees like OpenSCAD's rotate([x, y, z])"),
               color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('For parts without color(), e.g. "#303338"'),
               weight_g: z.number().min(0.1).max(100_000).optional().describe("Real weight in grams, e.g. 185 for a phone. Default: as if printed like the model."),
               moves_with_model: z
                 .boolean()
                 .optional()
-                .describe("true (default): held by the model, like a phone in its case. false: a separate thing on the table that can slide and fall."),
+                .describe("true (default without `count`): held by the model, like a phone in its case; the two are one body on the table. false: a separate thing on the table that can be picked up, slide and fall."),
             }),
           )
           .max(8),
@@ -674,33 +699,69 @@ export function createServer(opts: CreateServerOptions): AppServer {
     },
     handle(async (args) => {
       const camera = parseView(args.view);
-      const version = viewer.focused;
-      if (!version) throw new UserError("There is no model yet. Render the model first, then add objects to it.");
-      if (version.is2D) throw new UserError("The current model is a 2D design. Objects can only be shown with a 3D model.");
-      const objects: PlacedObject[] = [];
-      for (const [i, o] of args.objects.entries()) {
+      const UNCHANGED = "Nothing was changed.";
+      const loose = (o: (typeof args.objects)[number]) => !(o.moves_with_model ?? o.count === undefined);
+      for (const o of args.objects) {
+        if ((o.count ?? 1) > 1 && !loose(o)) {
+          throw new UserError(`"${o.name}" has a count of ${o.count} and moves with the model, but copies are separate things. Leave out moves_with_model, or list each one the model holds with its own position. ${UNCHANGED}`);
+        }
+      }
+      const separate = args.objects.filter(loose).reduce((n, o) => n + (o.count ?? 1), 0);
+      if (separate > MAX_THINGS - 1) {
+        throw new UserError(`These are ${separate} separate things, but the table takes ${MAX_THINGS - 1} besides the model. ${UNCHANGED}`);
+      }
+
+      // The model: from this call, or the one on show.
+      const own = args.code !== undefined || args.file !== undefined ? await loadModel(args, args.params) : undefined;
+      if (own && !own.outcome.ok) return failure(`The model could not be built. ${UNCHANGED}`, own.outcome.log);
+      if (!own && (args.params || args.title)) throw new UserError("`params` and `title` are for a model in the same call: pass its `code` or `file` too. An object has `params` of its own.");
+      const built = own?.outcome.ok ? { ...own.outcome, src: own.src } : undefined;
+      const model = built?.model ?? viewer.focused;
+      if (!model) throw new UserError("There is no model yet. Pass the model as `code` or `file` too, or render it first.");
+      if (model.is2D) throw new UserError(`The ${built ? "" : "current "}model is a 2D design. Objects can only be shown with a 3D model.`);
+
+      const placed: PlacedObject[] = [];
+      const given: boolean[] = [];
+      for (const [entry, o] of args.objects.entries()) {
         const { src, outcome } = await loadModel(o, o.params);
-        if (!outcome.ok) return failure(`"${o.name}" could not be built. Nothing was changed.`, outcome.log);
-        if (outcome.model.is2D) throw new UserError(`"${o.name}" is a 2D design. linear_extrude() it. Nothing was changed.`);
+        if (!outcome.ok) return failure(`"${o.name}" could not be built. ${UNCHANGED}`, outcome.log);
+        if (outcome.model.is2D) throw new UserError(`"${o.name}" is a 2D design. linear_extrude() it. ${UNCHANGED}`);
         const position = o.position ?? [0, 0, 0], rotation = o.rotation ?? [0, 0, 0];
-        const color = o.color ?? OBJECT_COLORS[i % OBJECT_COLORS.length];
+        const color = o.color ?? OBJECT_COLORS[entry % OBJECT_COLORS.length];
         const mesh = placeMesh(outcome.model.mesh, position, rotation, color);
-        objects.push({
+        given.push(o.position !== undefined || !loose(o));
+        placed.push({
           name: o.name.trim() || defaultTitle(src),
           key: `${outcome.model.key}@${JSON.stringify([position, rotation])}`,
+          entry,
           color: mainColor(mesh), mesh,
-          mass: objectMass(mesh, viewer.lab.setup(version.version).print, o.weight_g),
+          mass: objectMass(mesh, DEFAULT_PRINT, o.weight_g), // without a weight of its own, massOf() weighs it by the model's settings
           grams: o.weight_g,
-          held: o.moves_with_model ?? true,
+          held: !loose(o),
+          anywhere: false,
         });
       }
+      // Without a position a separate thing stays where it was drawn, unless something is there already: then it goes beside the model.
+      const inPlace = [{ mesh: model.mesh }, ...placed.filter((_, i) => given[i])];
+      const moved: string[] = [];
+      for (const o of placed.filter((_, i) => !given[i])) {
+        for (const other of inPlace) if (!o.anywhere) o.anywhere = await clash(other.mesh, o.mesh);
+        if (o.anywhere) moved.push(o.name);
+        else inPlace.push(o);
+      }
+      const objects = layOut(model.mesh, placed.flatMap((o) => Array.from({ length: args.objects[o.entry].count ?? 1 }, (_, copy) => ({ ...o, anywhere: o.anywhere || copy > 0 }))));
       for (const [i, name] of numberDuplicates(objects.map((o) => o.name)).entries()) objects[i].name = name;
-      viewer.setObjects(version, objects);
+
+      let version: ModelVersion;
+      if (built) version = record(built.model, built.src, args.title, args.params, objects);
+      else viewer.setObjects((version = viewer.focused!), objects);
       const report = await describeObjects(version);
       const viewerUrl = await startViewer();
-      const model = args.see_through_model ? seeThrough(version.mesh) : version.mesh;
-      const png = renderMeshPng(mergeMeshes([model, ...objects.map((o) => o.mesh)]), { camera, projection: "perspective", width: args.width ?? 1024, height: args.height ?? 768 });
-      const lines = [objects.length > 0 ? `Shown with ${version.title} (v${version.version}):\n${report}` : `Only ${version.title} (v${version.version}) is shown now.`];
+      const shown = args.see_through_model ? seeThrough(version.mesh) : version.mesh;
+      const png = renderMeshPng(mergeMeshes([shown, ...version.objects.map((o) => o.mesh)]), { camera, projection: "perspective", width: args.width ?? 1024, height: args.height ?? 768 });
+      const lines = built ? [summary(built.model, built.cached)] : [];
+      lines.push(version.objects.length > 0 ? `Shown with ${version.title} (v${version.version}):\n${report}` : `Only ${version.title} (v${version.version}) is shown now.`);
+      if (moved.length > 0) lines.push(`Beside the model because they have no position and something is in the way where they were drawn: ${moved.join(", ")}. Pass a position to put one in its place, for example a lid on its box.`);
       if (viewerUrl) lines.push(`Interactive viewer: ${viewerUrl}`);
       return { content: [image(png), text(lines.join("\n\n"))] };
     }),

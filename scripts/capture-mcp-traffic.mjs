@@ -321,6 +321,11 @@ async function mainSession(s, rec, { browser }) {
   await call("fits", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8, h=100);", position: [20, 10, 5], weight_g: 9 }], width: 256, height: 256 });
   await call("too thin for the table", "show_with_model", { objects: [{ name: "Wire", code: "cube([30, 0.001, 0.001]);", position: [0, 0, 20], weight_g: 1, moves_with_model: false }], width: 256, height: 256 });
   await call("collides", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8, h=100);", position: [20, 10, 2] }], width: 256, height: 256 });
+  await call("box, lid and copies in one call", "show_with_model", {
+    code: "difference() { cube([60, 40, 20]); translate([2, 2, 2]) cube([56, 36, 20]); }", title: "Box",
+    objects: [{ name: "Lid", code: "cube([60, 40, 2]);", position: [0, 0, 20.2], moves_with_model: false }, { name: "Die", code: "cube(10);", count: 3 }], width: 256, height: 256,
+  });
+  await call("copies that move with the model", "show_with_model", { objects: [{ name: "Die", code: "cube(10);", count: 3, moves_with_model: true }] }, "isError");
   await call("broken object", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8" }] }, "isError");
   await call("stand", "physics_test", { code: shelf, test: "stand", width: 256, height: 256 });
   await call("drop", "physics_test", { code: shelf, test: "drop", height_mm: 50, width: 256, height: 256 });

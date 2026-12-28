@@ -5,8 +5,12 @@ import type { ViewerMesh } from "./mesh.js";
 export interface ShownObject {
   name: string;
   color: string;
+  /** Copies of one thing share it: they look, weigh and collide the same, and differ only in place. */
+  entry: number;
   /** Moves with the model; otherwise a thing of its own on the table. */
   held: boolean;
+  /** Nobody said where it goes: any free place on the table will do. Its mesh lies beside the model. */
+  anywhere: boolean;
   /** Weighs what the print settings make of it, instead of a given weight. */
   printed: boolean;
   mass: MassProperties;

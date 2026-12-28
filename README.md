@@ -91,7 +91,7 @@ Requires Node.js 22, 24 or 26 (LTS), or Bun 1.5.0 or newer. To run it on Bun, us
 | `render_multiview` | Labelled grid of views (default: front, right, top in orthographic + perspective) |
 | `render_turntable` | 360° turntable animation (animated PNG) |
 | `export` | Export to STL, 3MF (with colours), OBJ, OFF, SVG, DXF or CSG on disk. Never overwrites unless asked. |
-| `show_with_model` | Shows other OpenSCAD objects together with the model, such as a phone in its case, and checks whether they fit and can go on the viewer's table |
+| `show_with_model` | Shows other OpenSCAD objects together with the model, such as a phone in its case or a box with its lid and what goes into it, and checks whether they fit. Each can move with the model or be a separate thing on the viewer's table, also several of a kind. |
 | `physics_test` | Puts the model on a simulated table: does it stand, how far can it be tilted, how hard can it be pushed, how does it land when dropped |
 | `stress_test` | Simulates a load on the 3D-printed part: safety factor, bending, sag over days to years, and a picture of the bent part |
 | `stress_setup` | Reads the force test the user set up in the viewer, the last result, and the supported plastics |
@@ -150,7 +150,7 @@ A rigid-body simulation ([Rapier](https://rapier.rs)) of your model on a wooden 
 - **Copies and other versions** from the history, plus a phone, mug, book and 1 kg weight
 - **Push** with a measured force and see at how many newtons it slides or tips
 
-Objects the AI added with `show_with_model` are here too: a phone in its case moves with the case and adds its weight, while loose objects can be picked up. **Reset objects** stands everything up again where it started.
+One render is one rigid body here, even when its parts do not touch. To try how things go together, ask the AI for separate objects: it adds them with `show_with_model`, for example a box, its lid and six batteries in one go. A phone in its case moves with the case and adds its weight, while loose objects can be picked up one by one; those without a place of their own are put on a free spot beside the model. **Reset objects** stands everything up again where it started.
 
 Holes and inner corners are slightly filled in for contacts (about 1 mm, more in awkward spots), so playing on the table does not tell you whether two parts fit together. `show_with_model` does: it compares the exact shapes. Friction (0.3 for plastic on wood) and bounciness are typical values, and it does not tell you whether a part survives a fall.
 

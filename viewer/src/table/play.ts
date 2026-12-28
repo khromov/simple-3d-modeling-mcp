@@ -8,10 +8,12 @@ import RAPIER from "@dimforge/rapier3d-simd-compat";
 import type { MassProperties, PrintSettings, Vec3 } from "../../../src/lab/types.js";
 import { combineMass, combineShapes } from "../../../src/physics/combine.js";
 import type { CollisionShape } from "../../../src/physics/shape.js";
+import { findSpot, footprintAt, overlaps, type Footprint } from "../../../src/physics/spots.js";
 import {
   EVERYDAY_OBJECTS,
   eulerRotation,
   GRAVITY,
+  MAX_THINGS,
   multiply,
   TABLE,
   TableWorld,
@@ -29,7 +31,6 @@ import { mergeViewerMeshes, type ShownObject } from "../lib/objects.js";
 import { dragTarget, type DragStart, type DragStyle } from "./drag.js";
 import { pushDirection } from "./pushing.js";
 import { ShapeBuilder } from "./shapes.js";
-import { findSpot, footprintAt, overlaps, type Footprint } from "./spots.js";
 import { TableStage } from "./stage.js";
 
 export type Tool = "grab" | "slide" | "push";
@@ -80,8 +81,7 @@ export interface Snapshot {
 
 export const EMPTY: Snapshot = { things: [], selected: null, tool: "grab", holding: false, push: null, ready: false, working: null, problem: null, missingWalls: [], filledCorners: [] };
 
-/** More than this gets slow, and there is little room left anyway. */
-export const MAX_THINGS = 20;
+export { MAX_THINGS };
 /** Volume of the collision shape compared with the model's: below the first, walls are missing; above the second, corners are filled in. */
 const TRUE_SHAPE = [0.97, 1.3] as const;
 /** Milliseconds of physics per frame at most: half a frame at 60 Hz. Detailed models touching each other can need more. */
@@ -119,6 +119,12 @@ interface VersionData {
   mesh: ViewerMesh;
   shape: CollisionShape;
   held: { name: string; mass: MassProperties }[];
+}
+
+/** What a loose object looks and weighs like. Copies of one thing share it. */
+interface LooseData {
+  data: VersionData;
+  mass: MassProperties;
 }
 
 /** What to show: a version with the objects around it. */
@@ -159,7 +165,7 @@ export class TablePlay {
   #followTurn = 0;
   #current: { version: number; title: string; revision: number } | null = null;
   /** Objects shown with the model that are not held by it. */
-  #loose: { name: string; data: VersionData; mass: MassProperties }[] = [];
+  #loose: { name: string; anywhere: boolean; what: LooseData }[] = [];
   /** Objects whose weight follows the print settings: their number on the server and where the weight goes. */
   #printed: { index: number; put: (mass: MassProperties) => void }[] = [];
   #hold: Hold | null = null;
@@ -231,7 +237,7 @@ export class TablePlay {
       const [world, data, loose] = await Promise.all([
         this.#ready,
         this.#version(version, { mesh, held, key: `${version}/${revision}` }),
-        changed ? Promise.all(objects.filter((o) => !o.held).map((o, i) => this.#looseObject(o, `object ${revision}/${i}`))) : this.#loose,
+        changed ? this.#looseObjects(objects.filter((o) => !o.held), revision) : this.#loose,
         this.#mass(version),
       ]);
       const mass = await this.#massNow(version);
@@ -263,8 +269,13 @@ export class TablePlay {
       // Every time, not only when the objects changed: a new version that takes them over has copies of its own to weigh.
       let h = 0, l = 0;
       this.#printed = objects.flatMap((o, index) => {
-        const target = o.held ? data.held[h++] : loose[l++];
-        return o.printed ? [{ index, put: (m: MassProperties) => void (target.mass = m) }] : [];
+        const target = o.held ? data.held[h++] : loose[l++].what;
+        // The first of several copies stands for them all.
+        if (!o.printed || (!o.held && objects.findIndex((other) => other.entry === o.entry) !== index)) return [];
+        // What can go anywhere is moved aside for a larger version, but on the table it keeps the mesh it came with.
+        const mesh = "data" in target ? target.data.mesh : o.mesh;
+        const shift = [0, 1, 2].map((k) => mesh.positions[k] - o.mesh.positions[k]);
+        return [{ index, put: (m: MassProperties) => void (target.mass = { ...m, center: m.center.map((v, k) => v + shift[k]) as Vec3 }) }];
       });
       let unplaced: unknown;
       if (changed) {
@@ -308,7 +319,7 @@ export class TablePlay {
       if (this.#closed || turn !== this.#printTurn) return;
       for (const { put, mass } of weighed) put(mass);
       for (const t of this.#things) {
-        const loose = t.kind === "object" ? this.#loose.find((o) => o.data === t.data) : undefined;
+        const loose = t.kind === "object" ? this.#loose.find((o) => o.what.data === t.data)?.what : undefined;
         if (loose) loaded.set(-t.id, { data: loose.data, mass: loose.mass });
         const l = loose ? loaded.get(-t.id) : t.version === undefined ? undefined : loaded.get(t.version);
         if (!l) continue;
@@ -395,7 +406,7 @@ export class TablePlay {
     // Things that started on top of others go back on top: each one only minds those already in place.
     const placed: { area: Footprint; top: number }[] = [];
     for (const t of this.#things) {
-      if (this.#besideModel(t)) continue;
+      if (this.#aroundModel(t)) continue;
       const [width, depth] = this.#sizeOf(t, UPRIGHT);
       const area = footprintAt(t.home, [width, depth]);
       const base = Math.max(0, ...placed.filter((p) => overlaps(p.area, area)).map((p) => p.top));
@@ -403,7 +414,7 @@ export class TablePlay {
       t.fallen = false;
       placed.push({ area, top: world.bounds(t.body).max[2] });
     }
-    for (const t of this.#things) if (this.#besideModel(t)) this.#putBesideModel(t);
+    for (const t of this.#things) if (this.#aroundModel(t)) this.#putAroundModel(t);
     this.#wake();
   }
 
@@ -702,19 +713,32 @@ export class TablePlay {
     t.own = mass;
   }
 
-  async #looseObject({ name, mesh, mass }: ShownObject, key: string): Promise<{ name: string; data: VersionData; mass: MassProperties }> {
-    return { name, mass, data: { key, mesh, shape: await this.#shapes.build(mesh.positions), held: [] } };
+  /** The shape of several copies is worked out once: that can take seconds. */
+  #looseObjects(objects: ShownObject[], revision: number): Promise<{ name: string; anywhere: boolean; what: LooseData }[]> {
+    const known = new Map<number, Promise<LooseData>>();
+    const load = async ({ entry, mesh, mass }: ShownObject): Promise<LooseData> => ({
+      mass,
+      data: { key: `object ${revision}/${entry}`, mesh, shape: await this.#shapes.build(mesh.positions), held: [] },
+    });
+    return Promise.all(
+      objects.map(async (o) => {
+        const what = known.get(o.entry) ?? load(o);
+        known.set(o.entry, what);
+        return { name: o.name, anywhere: o.anywhere, what: await what };
+      }),
+    );
   }
 
-  /** Puts the loose objects where the AI placed them around the model, instead of the ones there were. */
+  /** Puts the loose objects where the AI placed them around the model, or else on a free place, instead of the ones there were. */
   #putLoose(): void {
     for (const t of this.#things.filter((t) => t.kind === "object")) this.remove(t.id);
     // One that the table cannot take (too thin to collide) is left out and reported; the others still go down.
     let problem: unknown;
-    for (const { name, data, mass } of this.#loose) {
+    // First those that have a place of their own, so that the others keep out of it.
+    for (const { name, anywhere, what } of [...this.#loose].sort((a, b) => Number(a.anywhere) - Number(b.anywhere))) {
       try {
-        const thing = this.#place({ kind: "object", name }, data, mass);
-        if (thing) this.#putBesideModel(thing);
+        const thing = this.#place({ kind: "object", name }, what.data, what.mass);
+        if (thing && !anywhere) this.#putAroundModel(thing);
       } catch (e) {
         problem ??= e;
       }
@@ -722,12 +746,13 @@ export class TablePlay {
     if (problem) throw problem;
   }
 
-  /** The original of a loose object, as opposed to a copy the user made. */
-  #besideModel(t: Thing): boolean {
-    return t.kind === "object" && this.#things.find((o) => o.data === t.data) === t && this.#things.some((o) => o.version === this.#current?.version);
+  /** A loose object that the AI gave a place around the model, as opposed to its copies and to what can go anywhere. */
+  #aroundModel(t: Thing): boolean {
+    if (t.kind !== "object" || this.#loose.find((o) => o.what.data === t.data)?.anywhere !== false) return false;
+    return this.#things.find((o) => o.data === t.data) === t && this.#things.some((o) => o.version === this.#current?.version);
   }
 
-  #putBesideModel(t: Thing): void {
+  #putAroundModel(t: Thing): void {
     const model = this.#things.find((o) => o.version === this.#current?.version), world = this.#world!;
     if (!model) return;
     // Its mesh is in the model's coordinates, so the model's pose puts it in the right place.

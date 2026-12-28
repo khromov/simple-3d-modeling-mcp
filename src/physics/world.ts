@@ -39,6 +39,8 @@ export const GRAVITY = 9806.65;
 export const TIMESTEP = 1 / 480;
 /** The table top is centred on x = y = 0 with its surface at z = 0. */
 export const TABLE = { width: 1200, depth: 700, thickness: 25, height: 740 } as const;
+/** Things on the table at most. More than this gets slow, and there is little room left anyway. */
+export const MAX_THINGS = 20;
 /** How bouncy prints are when nothing else is known. A guess: it depends on the infill and on what is hit. */
 export const DEFAULT_RESTITUTION = 0.3;
 

@@ -1,4 +1,4 @@
-/** Finds room on the table for the next thing. */
+/** Finds room on the table for the next thing. Runs on the server and in the page. */
 
 export interface Footprint {
   min: [number, number];
@@ -6,7 +6,7 @@ export interface Footprint {
 }
 
 /** Room kept between things, mm. */
-const GAP = 14;
+export const GAP = 14;
 
 export const overlaps = (a: Footprint, b: Footprint, gap = 0): boolean =>
   a.min[0] < b.max[0] + gap && a.max[0] > b.min[0] - gap && a.min[1] < b.max[1] + gap && a.max[1] > b.min[1] - gap;

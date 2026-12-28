@@ -13,26 +13,55 @@ import { encodeViewerMesh } from "../../src/viewer/viewer-server.js";
 import { getMass, getObjectMass } from "../../viewer/src/lib/api.js";
 import { decodeViewerMesh, type ViewerMesh } from "../../viewer/src/lib/mesh.js";
 import type { ShownObject } from "../../viewer/src/lib/objects.js";
+import type { Pose } from "../../src/physics/world.js";
+import type { Hit } from "../../viewer/src/table/stage.js";
 import { TablePlay, type Print, type Shown, type Snapshot } from "../../viewer/src/table/play.js";
 import { box } from "../helpers/meshes.js";
 import { solidMass } from "../physics/shapes.js";
 
-/** The page's frame loop, which the stage drives: run by hand here. Returns whether anything moved. */
-const stage = vi.hoisted(() => ({ frame: (_seconds: number): boolean => false }));
+type Listener = (e: object) => void;
+
+const stage = vi.hoisted(() => ({
+  /** The page's frame loop, which the stage drives: run by hand here. Returns whether anything moved. */
+  frame: (_seconds: number): boolean => false,
+  /** Where things were drawn last. */
+  poses: new Map<number, Pose>(),
+  /** What the pointer is on. */
+  hit: null as Hit | null,
+  listeners: new Map<string, Listener[]>(),
+}));
+
+/** What happens on the canvas. x and y are mm in the world: the camera looks along +Y and has no perspective. */
+function pointer(type: string, x: number, y: number, pointerId = 1): void {
+  for (const listener of stage.listeners.get(type) ?? []) {
+    listener({ target: stage.listeners, button: 0, buttons: 1, pointerType: "mouse", shiftKey: false, pointerId, clientX: x, clientY: y });
+  }
+}
 
 vi.mock("../../viewer/src/table/stage.js", () => ({
   TableStage: class {
     constructor(_table: unknown, frame: (seconds: number) => boolean) {
       stage.frame = frame;
     }
-    canvas = { style: {}, addEventListener() {}, setPointerCapture() {}, ownerDocument: { addEventListener() {} } };
+    canvas = (() => {
+      stage.poses.clear();
+      stage.listeners.clear();
+      stage.hit = null;
+      const addEventListener = (type: string, listener: Listener) => void stage.listeners.set(type, [...(stage.listeners.get(type) ?? []), listener]);
+      // The map of listeners stands in for the canvas as the target of events.
+      return Object.assign(stage.listeners, { style: {}, addEventListener, setPointerCapture() {}, ownerDocument: { addEventListener } });
+    })();
     view = [0, 1, 0];
     target = [0, 0];
     orbiting = true;
     addModel() {}
     addObject() {}
-    remove() {}
-    setPose() {}
+    remove(id: number) {
+      stage.poses.delete(id);
+    }
+    setPose(id: number, pose: Pose) {
+      stage.poses.set(id, pose);
+    }
     invalidate() {}
     setThread() {}
     setArrow() {}
@@ -41,7 +70,10 @@ vi.mock("../../viewer/src/table/stage.js", () => ({
     resetView() {}
     dispose() {}
     pick() {
-      return null;
+      return stage.hit;
+    }
+    ray(x: number, y: number) {
+      return { origin: [x, -1000, y], direction: [0, 1, 0] };
     }
     project() {
       return { x: 0, y: 0 };
@@ -91,7 +123,13 @@ const meshes: Record<number, Mesh> = { 1: tray, 2: wider, 3: wire };
 /** An object the AI shows with the model. Without `weight` it is printed like the model. */
 function object(name: string, mesh: Mesh, held: boolean, weight?: number): ShownObject {
   const mass = weight === undefined ? printed(mesh, DEFAULT_PRINT) : { ...solidMass(mesh), mass: weight };
-  return { name, color: "#4a6fa5", held, printed: weight === undefined, mass, mesh: viewerMesh(mesh) };
+  return { name, color: "#4a6fa5", entry: entries++, held, anywhere: false, printed: weight === undefined, mass, mesh: viewerMesh(mesh) };
+}
+let entries = 0;
+/** Several of a thing that can go anywhere, as the server sends them: side by side, starting 60 mm to the right. */
+function copies(name: string, count: number, weight?: number): ShownObject[] {
+  const all = Array.from({ length: count }, (_, i) => object(i === 0 ? name : `${name} ${i + 1}`, box([60 + i * 30, 0, 0], [70 + i * 30, 10, 20]), false, weight));
+  return all.map((o) => ({ ...o, entry: all[0].entry, anywhere: true }));
 }
 const shown = (version: number, objects: ShownObject[] = [], revision = 0): Shown => ({ version, title: `v${version}`, mesh: viewerMesh(meshes[version]), objects, revision });
 
@@ -185,6 +223,81 @@ describe("the table of the Try it tab", () => {
     await play.follow(shown(2), print());
     expect(shapes.built).toBe(before);
     expect((await things()).map((t) => t.version)).toEqual([2, 2]);
+  });
+
+  /** Until everything lies still. */
+  const rest = () => {
+    for (let i = 0; i < 900 && stage.frame(1 / 60); i++);
+  };
+  const height = (id: number) => stage.poses.get(id)!.position[2];
+
+  it("puts a box, its lid and three items down so that each can be picked up by itself", async () => {
+    const lid = object("Lid", box([0, 0, 10.5], [40, 40, 14]), false);
+    await play.follow(shown(1, [lid, ...copies("Item", 3, 0.02)], 1), print());
+    expect((await settled()).problem).toBeNull();
+    expect(last.things.map((t) => t.name)).toEqual(["v1", "Lid", "Item", "Item 2", "Item 3"]);
+    expect(last.things.every((t) => t.holds.length === 0)).toBe(true);
+    rest();
+    for (const { id, name } of last.things.filter((t) => t.kind === "object")) {
+      const before = new Map([...stage.poses].map(([key, pose]) => [key, pose.position]));
+      // Poses move a mesh from where it was drawn; the copies all have the first one's.
+      const middle = name === "Lid" ? [20, 20, 12] : [65, 5, 10];
+      const [x, y, z] = before.get(id)!.map((v, k) => v + middle[k]) as [number, number, number];
+      stage.hit = { id, point: [x, y, z], normal: [0, -1, 0] };
+      pointer("pointerdown", x, z);
+      expect((await settled()).holding).toBe(true);
+      pointer("pointermove", x, z + 60);
+      for (let i = 0; i < 60; i++) stage.frame(1 / 60);
+      expect(height(id) - before.get(id)![2], name).toBeGreaterThan(50);
+      for (const [other, at] of before) if (other !== id) expect(Math.abs(height(other) - at[2]), `${name} and thing ${other}`).toBeLessThan(0.5);
+      pointer("pointermove", x, z);
+      for (let i = 0; i < 60; i++) stage.frame(1 / 60);
+      pointer("pointerup", x, z);
+      rest();
+    }
+    expect((await settled()).things.some((t) => t.fallen)).toBe(false);
+  });
+
+  it("finds free places for things that can go anywhere, and works out the shape of copies once", async () => {
+    await play.follow(shown(1), print());
+    await play.addObject("mug");
+    const before = shapes.built;
+    // The coin lies where the AI put it; the items must keep out of its way, and out of the way of the user's mug.
+    await play.follow(shown(1, [...copies("Item", 5), object("Coin", box([-60, 0, 0], [-40, 20, 3]), false, 0.007)], 1), print());
+    expect(shapes.built).toBe(before + 3); // the box, the item and the coin
+    const things = (await settled()).things.filter((t) => t.kind === "object");
+    expect(things).toHaveLength(6);
+    // Nothing is pushed around by something it was put into, and nothing starts on top of another. (Falling the last 3 mm moves things by 1 to 2 mm.)
+    const start = new Map(stage.poses);
+    rest();
+    for (const { id, name } of things) {
+      const [a, b] = [start.get(id)!.position, stage.poses.get(id)!.position];
+      expect(Math.hypot(a[0] - b[0], a[1] - b[1]), name).toBeLessThan(3);
+      expect(Math.abs(b[2]), name).toBeLessThan(1);
+    }
+    // Reset puts each back on its own place.
+    play.drop(things[1].id);
+    play.resetObjects();
+    rest();
+    for (const { id, name } of things) expect(Math.hypot(...[0, 1].map((k) => start.get(id)!.position[k] - stage.poses.get(id)!.position[k])), name).toBeLessThan(3);
+  });
+
+  it("keeps the balance of copies when the print settings change after they made room for a larger version", async () => {
+    const items = copies("Item", 2);
+    const itemMeshes = [box([60, 0, 0], [70, 10, 20]), box([90, 0, 0], [100, 10, 20])];
+    await play.follow(shown(1, items, 1), print());
+    // The server moves them aside for the next version; on the table they stay where they are.
+    const moved = items.map((o, i) => ({ ...o, mesh: viewerMesh(box([160 + i * 30, 0, 0], [170 + i * 30, 10, 20])) }));
+    await play.follow(shown(2, moved, 1), print());
+    vi.mocked(getObjectMass).mockImplementation(async (_version, index, settings) => printed(box([160 + index * 30, 0, 0], [170 + index * 30, 10, 20]), settings));
+    await play.setPrint(print(100));
+    const solid = grams(printed(itemMeshes[0], print(100).settings).mass);
+    expect((await things()).slice(1).map((t) => t.grams)).toEqual([solid, solid]);
+    // Asked for once: the copies weigh the same.
+    expect(vi.mocked(getObjectMass).mock.calls.filter(([, , settings]) => settings.infill === 100).map(([version, index]) => [version, index])).toEqual([[2, 0]]);
+    // With its weight 100 mm off to one side an item would tip over at once.
+    rest();
+    for (const { id } of last.things.filter((t) => t.kind === "object")) expect(Math.abs(stage.poses.get(id)!.rotation[3])).toBeGreaterThan(0.999);
   });
 
   it("lets the loose objects drop when one of them could not be placed", async () => {

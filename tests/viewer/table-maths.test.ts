@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Vec3 } from "../../src/lab/types.js";
 import { dragTarget, type Ray } from "../../viewer/src/table/drag.js";
 import { asWeight, formatGrams, formatNewtons, pushDirection } from "../../viewer/src/table/pushing.js";
-import { findSpot, footprintAt, overlaps, type Footprint } from "../../viewer/src/table/spots.js";
+import { findSpot, footprintAt, overlaps, type Footprint } from "../../src/physics/spots.js";
 
 const unit = (v: Vec3): Vec3 => {
   const l = Math.hypot(...v);

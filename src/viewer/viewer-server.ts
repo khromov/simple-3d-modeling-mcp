@@ -398,7 +398,7 @@ export class ViewerServer {
       timestamp: model.timestamp,
       is2D: model.is2D,
       stats: model.stats,
-      objects: model.objects.map((o) => ({ name: o.name, color: o.color, held: o.held, printed: o.grams === undefined, mass: massOf(o, this.lab.setup(model.version).print) })),
+      objects: model.objects.map((o) => ({ name: o.name, color: o.color, entry: o.entry, held: o.held, anywhere: o.anywhere, printed: o.grams === undefined, mass: massOf(o, this.lab.setup(model.version).print) })),
       objectsRevision: model.objectsRevision,
     });
   }

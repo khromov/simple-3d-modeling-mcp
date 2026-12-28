@@ -17,7 +17,7 @@ describe("ViewerState", () => {
     const state = new ViewerState();
     const a = state.addVersion(input("A", "a")).entry;
     const b = state.addVersion(input("B", "b")).entry;
-    state.setObjects(a, [{ name: "Pin", key: "pin", color: "#808080", mesh, mass: { mass: 1, center: [0, 0, 0], inertia: [0, 0, 0, 0, 0, 0] }, held: true, overlap: 0 }]);
+    state.setObjects(a, [{ name: "Pin", entry: 0, anywhere: false, key: "pin", color: "#808080", mesh, mass: { mass: 1, center: [0, 0, 0], inertia: [0, 0, 0, 0, 0, 0] }, held: true, overlap: 0 }]);
     expect(b.objects).toHaveLength(0);
     state.addVersion(input("B", "b"));
     expect(b.objects.map((o) => [o.name, o.overlap])).toEqual([["Pin", undefined]]);

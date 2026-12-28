@@ -26,7 +26,18 @@ export interface ModelUpdate extends HistoryEntry {
   is2D: boolean;
   stats: ModelStats;
   /** Other objects to show with the model; their meshes are at GET /mesh/:version/:index. */
-  objects: { name: string; color: string; held: boolean; /** Weighs what the print settings make of it. */ printed: boolean; mass: MassProperties }[];
+  objects: {
+    name: string;
+    color: string;
+    /** Copies of one thing share it. */
+    entry: number;
+    held: boolean;
+    /** Any free place on the table will do. */
+    anywhere: boolean;
+    /** Weighs what the print settings make of it. */
+    printed: boolean;
+    mass: MassProperties;
+  }[];
   /** Changes whenever `objects` does. */
   objectsRevision: number;
 }
