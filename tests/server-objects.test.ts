@@ -54,6 +54,7 @@ describe("show_with_model", () => {
     expect(r.isError).toBeFalsy();
     expect(decodePng(imageOf(r))).toMatchObject({ width: 640, height: 480 });
     expect(textOf(r)).toContain("- Phone: X 2.5 … 73.5 · Y 2.5 … 151.5 · Z 2 … 10 · 185 g · moves with the model · fits");
+    expect(textOf(r)).not.toContain("CANNOT GO");
     const { objects } = app.viewer.state.latest!;
     expect(objects).toHaveLength(1);
     expect([...objects[0].mesh.colors!.subarray(0, 3)]).toEqual([0x30, 0x33, 0x38]);
@@ -104,6 +105,21 @@ describe("show_with_model", () => {
     expect(Number(/Lid: .* · (\d+) g/.exec(sparse)?.[1])).toBeLessThan(40);
     const solid = textOf(await call("physics_test", { code, test: "stand", print: { infill: 100 } }));
     expect(solid).toContain("Tested together with: Lid (89 g), Nut (7 g)");
+  });
+
+  it("says when the viewer's table cannot take an object, also with the next version", async () => {
+    const wire = { name: "Wire", code: "cube([30, 0.001, 0.001]);", position: [0, 0, 20], weight_g: 1, moves_with_model: false };
+    const block = { name: "Block", code: "cube(10);", position: [40, 0, 3], moves_with_model: false };
+    const r = await call("show_with_model", { objects: [wire, block], width: 64, height: 64 });
+    expect(r.isError).toBeFalsy();
+    const problem = `CANNOT GO ON THE VIEWER'S TABLE: "The model is too thin to collide with anything."`;
+    expect(textOf(r)).toMatch(/- Wire: .* · CANNOT GO/);
+    expect(textOf(r)).toContain(problem);
+    expect(textOf(r)).toMatch(/- Block: .* · loose · fits: does not cut into the model$/m);
+    expect(textOf(await call("render", { code: "cube([60, 40, 2]);", width: 64, height: 64 }))).toContain(problem);
+    // Held by the model it is no problem: the table only sees the two as one.
+    const held = await call("show_with_model", { objects: [{ ...wire, moves_with_model: true }], width: 64, height: 64 });
+    expect(textOf(held)).toMatch(/- Wire: .* · moves with the model · fits: does not cut into the model$/m);
   });
 
   it("changes nothing when one of the objects is broken", async () => {

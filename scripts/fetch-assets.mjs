@@ -9,7 +9,7 @@
  *
  * and the physics engine the server's own table tests run on:
  *
- *   assets/rapier/             Rapier's ES module, WebAssembly included (from the @dimforge/rapier3d-compat devDependency)
+ *   assets/rapier/             Rapier's ES module, WebAssembly included (from the @dimforge/rapier3d-simd-compat devDependency)
  *
  * The directory is git-ignored and shipped in the npm package / .mcpb bundle.
  * Re-running is cheap: it exits early when assets/manifest.json matches.
@@ -61,8 +61,10 @@ const fontVersion = JSON.parse(readFileSync(join(fontPkgDir, "package.json"), "u
 
 // Only this one file is needed at runtime (4 MB); the npm package is 15 MB, so it stays a devDependency.
 // Its "exports" hide package.json and the .mjs, hence the detour over the CommonJS entry point.
-const rapierPkgDir = join(dirname(require.resolve("@dimforge/rapier3d-compat")), "..");
-const rapierVersion = JSON.parse(readFileSync(join(rapierPkgDir, "package.json"), "utf8")).version;
+const rapierPkgDir = join(dirname(require.resolve("@dimforge/rapier3d-simd-compat")), "..");
+const rapierPkg = JSON.parse(readFileSync(join(rapierPkgDir, "package.json"), "utf8"));
+// With the name: the builds with and without SIMD share their version numbers.
+const rapierVersion = `${rapierPkg.name}@${rapierPkg.version}`;
 
 // Checksums too: a pin can change without a new version (a rebuilt snapshot), and existing assets must follow it.
 const wanted = {
@@ -105,7 +107,7 @@ writeFileSync(
   readFileSync(join(rapierPkgDir, "dist", "rapier.mjs"), "utf8").replace(/\n\/\/# sourceMappingURL=.*\s*$/, "\n"),
 );
 copyFileSync(join(rapierPkgDir, "LICENSE"), join(rapierDir, "LICENSE"));
-console.log(`assets: copied Rapier ${rapierVersion}`);
+console.log(`assets: copied ${rapierVersion}`);
 
 // --- OpenSCAD (WebAssembly) --------------------------------------------------
 const zip = await download("OpenSCAD", OPENSCAD.url, OPENSCAD.sha256);

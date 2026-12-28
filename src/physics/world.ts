@@ -10,7 +10,7 @@
  * damping, because Rapier has none.
  */
 
-import type * as RAPIER from "@dimforge/rapier3d-compat";
+import type * as RAPIER from "@dimforge/rapier3d-simd-compat";
 import type { MassProperties, Vec3 } from "../lab/types.js";
 import { EVERYDAY_OBJECTS, type ObjectKind, type ObjectPart } from "./objects.js";
 import { outsideOf, sliceRoundFaces, type CollisionShape } from "./shape.js";
@@ -207,12 +207,19 @@ export class TableWorld {
     for (const task of [...this.tasks]) task.afterStep?.();
   }
 
-  /** Runs as many steps as fit in `seconds` of real time and keeps the rest for next time. For animation loops. */
-  advance(seconds: number): void {
+  /**
+   * Runs as many steps as fit in `seconds` of real time and keeps the rest for next time. For animation loops.
+   *
+   * Once the steps have taken `limit` ms, the remaining ones are dropped, so things move in slow motion. Catching up
+   * instead would make the next frame late too, which then asks for even more steps.
+   */
+  advance(seconds: number, limit = Infinity): void {
     this.owed = Math.min(this.owed + seconds, MAX_CATCH_UP);
+    const start = performance.now();
     while (this.owed >= TIMESTEP) {
       this.step();
       this.owed -= TIMESTEP;
+      if (performance.now() - start >= limit) this.owed %= TIMESTEP;
     }
   }
 
@@ -332,7 +339,7 @@ export class TableWorld {
     const R = this.R;
     const add = (desc: RAPIER.ColliderDesc, groups: number) =>
       this.world.createCollider(desc.setDensity(0).setFriction(friction).setRestitution(restitution).setCollisionGroups(groups), body);
-    const usable = hulls.map((h) => R.ColliderDesc.convexHull(h)).filter((d) => d !== null);
+    const usable = hulls.map((h) => R.ColliderDesc.convexHull(h)).filter((d): d is RAPIER.ColliderDesc => d !== null && isSolid(d));
     if (usable.length <= 1) return usable.map((d) => add(d, GROUPS.whole));
     const colliders = usable.map((d) => add(d, GROUPS.part));
     const compound = R.ColliderDesc.compound(
@@ -361,6 +368,16 @@ export class TableWorld {
   private stopTasks(id: BodyId): void {
     for (const task of [...this.tasks]) if (task.body === id) task.stop();
   }
+}
+
+/**
+ * Whether Rapier can build the shape. convexHull() only stores the points and never returns null, whatever its type
+ * says: for some slivers (a few µm thick) intoRaw() returns undefined, and createCollider() would throw on them.
+ */
+function isSolid(desc: RAPIER.ColliderDesc): boolean {
+  const raw = desc.shape.intoRaw();
+  raw?.free();
+  return !!raw;
 }
 
 // ---------------------------------------------------------------------------

@@ -14,6 +14,7 @@ import type { MassProperties, PrintSettings, Vec3 } from "../lab/types.js";
 import type { CollisionShape, Pose } from "./world.js";
 
 export type TableTest = { /** Degrees, like OpenSCAD's rotate(). */ rotation?: Vec3 } & (
+  | { test: "place"; held?: boolean }
   | { test: "stand" }
   | { test: "tip"; directions?: number[] }
   | { test: "push"; directions?: number[]; height?: number }
@@ -58,7 +59,7 @@ const { resolveMaterial } = await import("../lab/materials.js");
 const { massProperties, voxelize } = await import("../lab/voxelize.js");
 const { loadRapier } = await import("./rapier.js");
 const { describeDrop, describePush, describeStand, describeTip, weakestDirection } = await import("./report.js");
-const { testDrop, testPush, testStand, testTip } = await import("./tests.js");
+const { testDrop, testPlace, testPush, testStand, testTip } = await import("./tests.js");
 const { buildCollisionShape } = await import("./world.js");
 const { combineMass, combineShapes } = await import("./combine.js");
 
@@ -87,7 +88,9 @@ port.on("message", async ({ id, key, mesh, print, held = [], run }: PhysicsJob) 
     const { rotation } = run;
     let report: string;
     let pose: Pose;
-    if (run.test === "stand") {
+    if (run.test === "place") {
+      [report, pose] = ["Can be put on the table.", testPlace(R, part, { rotation, held: run.held })];
+    } else if (run.test === "stand") {
       const r = testStand(R, part, { rotation });
       [report, pose] = [describeStand(r), r.pose];
     } else if (run.test === "tip") {

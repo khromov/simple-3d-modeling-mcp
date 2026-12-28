@@ -87,7 +87,7 @@ Requires Node.js 22, 24 or 26 (LTS), or Bun 1.5.0 or newer. To run it on Bun, us
 | `render_multiview` | Labelled grid of views (default: front, right, top in orthographic + perspective) |
 | `render_turntable` | 360° turntable animation (animated PNG) |
 | `export` | Export to STL, 3MF (with colours), OBJ, OFF, SVG, DXF or CSG on disk. Never overwrites unless asked. |
-| `show_with_model` | Shows other OpenSCAD objects together with the model, such as a phone in its case, and checks whether they fit |
+| `show_with_model` | Shows other OpenSCAD objects together with the model, such as a phone in its case, and checks whether they fit and can go on the viewer's table |
 | `physics_test` | Puts the model on a simulated table: does it stand, how far can it be tilted, how hard can it be pushed, how does it land when dropped |
 | `stress_test` | Simulates a load on the 3D-printed part: safety factor, bending, sag over days to years, and a picture of the bent part |
 | `stress_setup` | Reads the force test the user set up in the viewer, the last result, and the supported plastics |
@@ -214,7 +214,7 @@ npm run dev:viewer   # viewer UI with hot reload, against sample models
 npm run build:mcpb   # Claude Desktop extension bundle
 ```
 
-`npm run assets` populates `assets/` (git-ignored): OpenSCAD's WebAssembly build and BOSL2, both downloaded at pinned versions and verified against SHA-256 checksums, DejaVu fonts from the `dejavu-fonts-ttf` package, and the Rapier physics engine from `@dimforge/rapier3d-compat`.
+`npm run assets` populates `assets/` (git-ignored): OpenSCAD's WebAssembly build and BOSL2, both downloaded at pinned versions and verified against SHA-256 checksums, DejaVu fonts from the `dejavu-fonts-ttf` package, and the Rapier physics engine from `@dimforge/rapier3d-simd-compat`.
 
 The browser viewer is a Vite + Svelte 5 app in `viewer/` (an npm workspace). `npm run build` bundles it, three.js included, into `dist/viewer-ui`, which the server serves locally.
 

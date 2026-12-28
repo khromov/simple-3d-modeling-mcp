@@ -4,7 +4,7 @@
  * The Svelte components show its snapshots and call its methods.
  */
 
-import RAPIER from "@dimforge/rapier3d-compat";
+import RAPIER from "@dimforge/rapier3d-simd-compat";
 import type { MassProperties, PrintSettings, Vec3 } from "../../../src/lab/types.js";
 import { combineMass, combineShapes } from "../../../src/physics/combine.js";
 import type { CollisionShape } from "../../../src/physics/shape.js";
@@ -84,6 +84,8 @@ export const EMPTY: Snapshot = { things: [], selected: null, tool: "grab", holdi
 export const MAX_THINGS = 20;
 /** Volume of the collision shape compared with the model's: below the first, walls are missing; above the second, corners are filled in. */
 const TRUE_SHAPE = [0.97, 1.3] as const;
+/** Milliseconds of physics per frame at most: half a frame at 60 Hz. Detailed models touching each other can need more. */
+const MAX_PHYSICS = 8;
 /** mm/s: a good toss. */
 const FASTEST_THROW = 3500;
 /** Seconds without any movement before the simulation rests. */
@@ -571,7 +573,7 @@ export class TablePlay {
     const arrowShows = this.#arrowUntil > 0;
     if (!hold && !arrowShows && this.#stillFor > REST_AFTER) return false;
 
-    world.advance(seconds);
+    world.advance(seconds, MAX_PHYSICS);
     this.#stillFor = this.#things.every((t) => world.isStill(t.body)) ? this.#stillFor + seconds : 0;
     for (const t of this.#things) this.stage.setPose(t.id, world.drawPose(t.body));
 
