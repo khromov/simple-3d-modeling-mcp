@@ -56,6 +56,15 @@ describe("parseLog", () => {
   });
 
   it("drops the line that only repeats a parser error, with and without the ERROR prefix", () => {
+  it("takes a mention of an error for a warning when OpenSCAD finished, but never an ERROR: line", () => {
+    // What a minkowski() prints whose fast path fails.
+    const lines = ["CGAL error: assertion violation!", "WARNING: [manifold] Minkowski failed with error, falling back to Nef operation: CGAL ERROR: assertion violation!"];
+    expect(parseLog(lines, true)).toEqual({ errors: [], warnings: lines, echo: [] });
+    expect(parseLog(lines).errors).toEqual([lines[0]]);
+    // A failed assert() exits with 0 and writes what came before it.
+    for (const line of ["ERROR: Assertion 'false' failed", "EXPORT-ERROR: Can't write", "Current top level object is empty."]) expect(parseLog([line], true).errors).toEqual([line]);
+  });
+
     const parser = "ERROR: Parser error: syntax error in file input.scad, line 1";
     for (const repeat of ["ERROR: Can't parse file 'input.scad'!", "Can't parse file 'input.scad'!"]) {
       expect(parseLog([parser, repeat]).errors).toEqual([parser]);

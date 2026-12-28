@@ -225,13 +225,14 @@ export class WasmEngine extends BaseEngine {
       };
     }
 
-    let log = parseLog(reply.lines);
+    const succeeded = reply.exitCode === 0 && !reply.crash && reply.output !== undefined;
+    let log = parseLog(reply.lines, succeeded);
     if (!src.path) log = rewritePaths(log, [[MAIN_VFS_PATH, "input.scad"]]);
     if (reply.crash) log.errors.push(`ERROR: OpenSCAD crashed: ${reply.crash}`);
     if (reply.exitCode !== 0 && log.errors.length === 0) {
       log.errors.push(`ERROR: OpenSCAD exited with code ${reply.exitCode}`);
     }
-    const ok = reply.exitCode === 0 && log.errors.length === 0 && reply.output !== undefined;
+    const ok = succeeded && log.errors.length === 0;
     return { ok, output: reply.output, log, exitCode: reply.exitCode, timedOut: false, raw: reply.lines, timeMs: performance.now() - started };
   }
 

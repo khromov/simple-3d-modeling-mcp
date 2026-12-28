@@ -101,6 +101,15 @@ describe("WasmEngine", () => {
   });
 
   it("exports formats OpenSCAD writes directly", async () => {
+  it("keeps a good mesh when OpenSCAD reports an error it recovered from", async () => {
+    // In these, minkowski()'s fast path fails in OpenSCAD 2026.12.22. Which shapes do changes with the build.
+    for (const [shape, fn] of [["cube([30, 20, 5])", 15], ["cylinder(r = 10, h = 5, $fn = 14)", 14], ["cylinder(r1 = 6, r2 = 3, h = 5, $fn = 10)", 10]]) {
+      const r = await engine.computeMesh(src(`minkowski() { ${shape}; sphere(2, $fn = ${fn}); }`));
+      expect(r.ok, `${shape}: ${r.log.errors.join("\n")}`).toBe(true);
+      expect(computeStats(r.mesh!).size[2]).toBeGreaterThan(8.7); // 5 mm, and nearly the sphere's 4
+    }
+  });
+
     const svg = await engine.exportFormat(src("square([10, 5]);"), "svg");
     expect(svg.ok).toBe(true);
     expect(new TextDecoder().decode(svg.bytes)).toContain("<svg");
