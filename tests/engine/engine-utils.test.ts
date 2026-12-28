@@ -67,6 +67,20 @@ describe("parseLog", () => {
     expect(log.echo).toEqual(['"5" wide\nand 3" high"']);
   });
 
+  it("keeps a line of a string that reads like one of OpenSCAD's own", () => {
+    // echo("Steps:\nRendering finished parts first\nthen the lid") and a string that quotes OpenSCAD's complaint.
+    const stats = ["Geometries in cache: 1", "Total rendering time: 0:00:00.002"];
+    expect(parseLog(['ECHO: "Steps:', "Rendering finished parts first", 'then the lid"', ...stats], true)).toEqual({
+      errors: [], warnings: [], echo: ['"Steps:\nRendering finished parts first\nthen the lid"'],
+    });
+    expect(parseLog(['ECHO: "Checklist:', "Current top level object is empty.", 'end"', ...stats], true)).toEqual({
+      errors: [], warnings: [], echo: ['"Checklist:\nCurrent top level object is empty.\nend"'],
+    });
+    // A string with a quote in its first line, then an empty line: echo("5\" wide\n\nthird line").
+    expect(parseLog(['ECHO: "5" wide', "", 'third line"', ...stats], true).echo).toEqual(['"5" wide\n\nthird line"']);
+    expect(parseLog(['ECHO: "done"', "", ...stats], true).echo).toEqual(['"done"']);
+  });
+
   it("treats parser errors and the 2D/3D mismatch as errors", () => {
     const log = parseLog(["ERROR: Parser error: syntax error in file x.scad, line 1", "Current top level object is not a 3D object."]);
     expect(log.errors).toHaveLength(2);

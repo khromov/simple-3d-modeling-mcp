@@ -66,20 +66,34 @@ export function parseLog(lines: string[], succeeded = false): EngineLog {
     echoOpen = endsInString(log.echo[last]);
     afterEcho = true;
   };
-  for (const raw of lines) {
+  /** True when the string that is open at line `at` is closed there or further on, before OpenSCAD starts a new entry. */
+  const closesLater = (at: number): boolean => {
+    for (let j = at; j < lines.length && !ENTRY_START.test(lines[j]); j++) if (endsInString(lines[j])) return true;
+    return false;
+  };
+  /** Empty lines since the echo, which belong to its string if the string goes on after them. */
+  let blanks = 0;
+  for (const [at, raw] of lines.entries()) {
     const line = raw.trim();
     const noise = NOISE.some((re) => re.test(line));
     const fatal = FATAL.some((re) => re.test(line));
-    // What OpenSCAD prints itself ends an echo, also one whose quotes do not add up.
-    const own = ENTRY_START.test(raw) || fatal || (noise && !OBJECT_FACTS.test(line));
+    // What OpenSCAD prints itself ends an echo, also one whose quotes do not add up: echo("5\" wide") stays
+    // open to the end. A string of several lines can have such a line of its own, though ("Rendering finished
+    // parts first"): then a later line closes it, which OpenSCAD's own lines never do.
+    const own = ENTRY_START.test(raw) || ((fatal || (noise && !OBJECT_FACTS.test(line))) && !(echoOpen && closesLater(at)));
     if (echoOpen && !own) {
       continueEcho(raw);
       continue;
     }
     const followsEcho = afterEcho;
     echoOpen = false;
+    if (!line) {
+      if (followsEcho) blanks++;
+      continue;
+    }
     afterEcho = false;
-    if (!line) continue;
+    const skipped = blanks;
+    blanks = 0;
     if (line.startsWith("ECHO:")) {
       const text = line.slice(5).trim();
       log.echo.push(text);
@@ -99,6 +113,7 @@ export function parseLog(lines: string[], succeeded = false): EngineLog {
       log.warnings.push(line);
     } else if (followsEcho) {
       // Nothing that OpenSCAD prints: the rest of a string whose first line had a quote in it.
+      log.echo[log.echo.length - 1] += "\n".repeat(skipped);
       continueEcho(raw);
     }
   }
