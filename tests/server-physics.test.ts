@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryTransport, type Session } from "@tmcp/transport-in-memory";
 import type { CallToolResult } from "tmcp";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WasmEngine } from "../src/engine/wasm-engine.js";
+import { PhysicsService } from "../src/physics/physics-service.js";
 import { decodePng } from "../src/rendering/png.js";
 import { createServer, type AppServer } from "../src/server.js";
 
@@ -94,6 +95,24 @@ describe("table tools", () => {
       const pushed = await call("physics_test", { code, test: "push", height_mm: 10, print: { infill: 99 } });
       expect(pushed.isError).toBeFalsy();
       expect(infill()).toBe(99);
+    });
+
+    it("keeps what the user changes in the viewer while the test runs", async () => {
+      const code = "cube([20, 20, 23]);";
+      await call("render", { code, width: 64, height: 64 });
+      const version = app.viewer.state.latest!.version;
+      const run = PhysicsService.prototype.run;
+      const edited = vi.spyOn(PhysicsService.prototype, "run").mockImplementationOnce(function (this: PhysicsService, ...args: Parameters<typeof run>) {
+        // The test takes seconds. Meanwhile the user sets a temperature in the Stress tab.
+        app.viewer.lab.setSetup(version, { ...app.viewer.lab.setup(version), temperature: 60 });
+        return run.apply(this, args);
+      });
+      try {
+        expect((await call("physics_test", { code, test: "stand", print: { infill: 40 } })).isError).toBeFalsy();
+      } finally {
+        edited.mockRestore();
+      }
+      expect(app.viewer.lab.setup(version)).toMatchObject({ temperature: 60, print: { infill: 40 } });
     });
 
     it("drops the part and says how it lands", async () => {

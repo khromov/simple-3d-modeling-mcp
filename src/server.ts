@@ -761,8 +761,12 @@ export function createServer(opts: CreateServerOptions): AppServer {
         model.mesh, model.key, print, run,
         held.map((o) => ({ key: o.key, mesh: o.mesh, mass: massOf(o, print) })),
       );
-      // Only now: a test that could not run leaves the setup that the viewer shows as it was.
-      if (args.print) viewer.lab.setSetup(version.version, { ...setup, print });
+      // Only now: a test that could not run leaves the setup that the viewer shows as it was. Read again,
+      // because the user may have changed it in the viewer while the test ran.
+      if (args.print) {
+        const now = viewer.lab.setup(version.version);
+        viewer.lab.setSetup(version.version, { ...now, print: changePrint(now.print, args.print) });
+      }
 
       const lines = [
         report,
