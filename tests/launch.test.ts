@@ -7,13 +7,13 @@ import { launch } from "../src/launch.js";
 describe("launch", () => {
   const dir = mkdtempSync(join(tmpdir(), "s3d-launch-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
-  const run = (script: string, os: NodeJS.Platform) => launch(process.execPath, ["-e", script], os);
+  const run = (script: string, os: NodeJS.Platform, ...args: string[]) => launch(process.execPath, ["-e", script, ...args], os);
 
   it("does not wait for a slicer to be closed, and leaves it running however much it logs", async () => {
     const done = join(dir, "done");
     // 2 MB of output, then a last sign of life after launch() has answered.
-    const slicer = `process.stderr.write("x".repeat(2e6)); setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(done)}, ""), 2500);`;
-    await run(slicer, "linux");
+    const slicer = 'process.stderr.write("x".repeat(2e6)); setTimeout(() => require("node:fs").writeFileSync(process.argv.at(-1), ""), 2500);';
+    await run(slicer, "linux", done);
     expect(existsSync(done)).toBe(false);
     await expect.poll(() => existsSync(done), { timeout: 10_000 }).toBe(true);
   });
