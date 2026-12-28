@@ -286,8 +286,10 @@ describe("WasmEngine", () => {
     const flaky = new WasmEngine({ workers: 1 });
     try {
       const pool = (flaky as unknown as { pool: { run(...args: unknown[]): Promise<unknown> } }).pool;
-      vi.spyOn(pool, "run").mockRejectedValueOnce(new Error("worker crashed"));
+      vi.spyOn(pool, "run").mockRejectedValueOnce(new Error("worker crashed")).mockResolvedValueOnce({ id: 1, exitCode: -1, lines: [], crash: "Out of memory" });
       expect(await flaky.version()).toBe("unknown (worker crashed)");
+      // A worker that answers, but could not start OpenSCAD.
+      expect(await flaky.version()).toBe("unknown (Out of memory)");
       expect(await flaky.version()).toMatch(/\d{4}\.\d{2}\.\d{2}/);
     } finally {
       await flaky.dispose();

@@ -240,7 +240,9 @@ export class WasmEngine extends BaseEngine {
       .then((r) => {
         const all = r.lines.join("\n");
         const m = all.match(/OpenSCAD version\s+\S+/i) ?? all.match(/\d{4}\.\d{2}\.\d{2}|\d+\.\d+(\.\d+)?/);
-        return m ? m[0] : all.trim() || "unknown";
+        // A worker that could not start OpenSCAD answers too, with nothing to read: that is no version to keep.
+        if (!m && (r.crash || !all.trim())) throw new Error(r.crash ?? "OpenSCAD did not answer");
+        return m ? m[0] : all.trim();
       })
       .catch((e) => {
         this.versionCache = undefined; // ask again next time
