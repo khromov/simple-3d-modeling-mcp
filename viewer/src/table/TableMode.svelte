@@ -15,6 +15,7 @@
   import type { ViewerMesh } from "../lib/mesh.js";
   import type { ShownObject } from "../lib/objects.js";
   import type { ModelUpdate } from "../lib/protocol.js";
+  import { SetupSync } from "../stress/setup-sync.js";
   import AddThings from "./AddThings.svelte";
   import { EMPTY, MAX_THINGS, TablePlay, type Print, type Snapshot, type Tool } from "./play.js";
   import PushTest from "./PushTest.svelte";
@@ -62,6 +63,24 @@
   /** The version `setup` belongs to. */
   // svelte-ignore state_referenced_locally
   let setupOf = start.version;
+  let sync = syncFor(setupOf);
+  // svelte-ignore state_referenced_locally
+  sync.load(start.setup);
+
+  /** Keeps `setup` in step with the server's, which also sends back every change made here. */
+  function syncFor(version: number): SetupSync {
+    const own = new SetupSync(
+      (edited) => putSetup(version, edited),
+      (next, error) => {
+        if (own !== sync) return; // another version is shown by now
+        const changed = JSON.stringify(setup?.print) !== JSON.stringify(next.print);
+        setup = next;
+        failure = error && `The print settings could not be saved. ${error}`;
+        if (changed) void play.setPrint(printOf(next.print));
+      },
+    );
+    return own;
+  }
 
   let latest = 0;
   async function follow({ info, mesh, objects }: Props["model"]) {
@@ -70,10 +89,16 @@
       const [known, stored] = await Promise.all([materials.length ? materials : getMaterials().then((r) => r.materials), getSetup(info.version)]);
       if (request !== latest) return;
       materials = known;
-      setup = stored;
-      setupOf = info.version;
+      if (info.version !== setupOf) {
+        setup = stored;
+        setupOf = info.version;
+        sync = syncFor(setupOf);
+      }
+      sync.load(stored);
       failure = null;
-      await play.follow({ version: info.version, title: info.title, mesh, objects, revision: info.objectsRevision }, printOf(stored.print));
+      // Not always the stored one: a change made here can still be on its way to the server.
+      const { print } = setup ?? stored;
+      await play.follow({ version: info.version, title: info.title, mesh, objects, revision: info.objectsRevision }, printOf(print));
     } catch (e) {
       if (request === latest) failure = e instanceof Error ? e.message : String(e);
     }
@@ -89,27 +114,12 @@
     if (!message || message.version !== model.info.version) return;
     untrack(() => {
       // While another version is being loaded, the message can be older than what is on its way.
-      if (!setup || setupOf !== message.version) return;
-      const changed = JSON.stringify(setup.print) !== JSON.stringify(message.setup.print);
-      setup = message.setup;
-      if (changed) void play.setPrint(printOf(message.setup.print));
+      if (setupOf === message.version) sync.receive(message.setup);
     });
   });
 
-  async function changePrint(print: PrintSettings) {
-    if (!setup) return;
-    const before = setup, version = setupOf;
-    const edited = (setup = { ...setup, print });
-    void play.setPrint(printOf(print));
-    try {
-      await putSetup(version, edited);
-      failure = null;
-    } catch (e) {
-      if (setup !== edited) return; // changed again since, or another version is shown
-      setup = before;
-      void play.setPrint(printOf(before.print));
-      failure = `The print settings could not be saved. ${e instanceof Error ? e.message : ""}`;
-    }
+  function changePrint(print: PrintSettings) {
+    if (setup) sync.edit({ ...setup, print });
   }
 
   const HINTS: Record<Tool, string> = {
