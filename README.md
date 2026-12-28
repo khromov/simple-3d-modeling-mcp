@@ -2,12 +2,12 @@
 
 [![npm version](https://img.shields.io/npm/v/sketchpad-3d-model-mcp)](https://www.npmjs.com/package/sketchpad-3d-model-mcp)
 [![npm provenance](https://img.shields.io/badge/npm-provenance-blue)](https://www.npmjs.com/package/sketchpad-3d-model-mcp#provenance)
-[![CI](https://github.com/khromov/simple-3d-modeling-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/khromov/simple-3d-modeling-mcp/actions/workflows/ci.yml)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/khromov/simple-3d-modeling-mcp/badge)](https://scorecard.dev/viewer/?uri=github.com/khromov/simple-3d-modeling-mcp)
-[![CodeQL](https://github.com/khromov/simple-3d-modeling-mcp/actions/workflows/codeql.yml/badge.svg)](https://github.com/khromov/simple-3d-modeling-mcp/actions/workflows/codeql.yml)
+[![CI](https://github.com/khromov/sketchpad-3d-model-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/khromov/sketchpad-3d-model-mcp/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/khromov/sketchpad-3d-model-mcp/badge)](https://scorecard.dev/viewer/?uri=github.com/khromov/sketchpad-3d-model-mcp)
+[![CodeQL](https://github.com/khromov/sketchpad-3d-model-mcp/actions/workflows/codeql.yml/badge.svg)](https://github.com/khromov/sketchpad-3d-model-mcp/actions/workflows/codeql.yml)
 [![License: GPL-2.0](https://img.shields.io/badge/License-GPL--2.0-green.svg)](https://opensource.org/licenses/GPL-2.0)
 
-[![Install with Claude Desktop](https://img.shields.io/badge/Install%20with-Claude%20Desktop-orange?style=for-the-badge&logo=claude)](https://github.com/khromov/simple-3d-modeling-mcp/releases/latest/download/sketchpad-3d.mcpb)
+[![Install with Claude Desktop](https://img.shields.io/badge/Install%20with-Claude%20Desktop-orange?style=for-the-badge&logo=claude)](https://github.com/khromov/sketchpad-3d-model-mcp/releases/latest/download/sketchpad-3d.mcpb)
 
 An MCP (Model Context Protocol) server that lets anyone create, iterate on, and export 3D models through natural conversation with an LLM. Works with **any MCP-compatible client** — Claude, ChatGPT, Codex, and more. **Zero setup** — OpenSCAD is bundled via WebAssembly, together with the BOSL2 library and fonts.
 
@@ -35,7 +35,7 @@ This server speaks the standard [Model Context Protocol](https://modelcontextpro
 
 ### Claude Desktop
 
-**Easiest:** download [sketchpad-3d.mcpb](https://github.com/khromov/simple-3d-modeling-mcp/releases/latest/download/sketchpad-3d.mcpb) and double-click it. The extension settings let you pick the export folder or turn off the automatic browser viewer.
+**Easiest:** download [sketchpad-3d.mcpb](https://github.com/khromov/sketchpad-3d-model-mcp/releases/latest/download/sketchpad-3d.mcpb) and double-click it. The extension settings let you pick the export folder or turn off the automatic browser viewer.
 
 Or add it to `claude_desktop_config.json` manually:
 

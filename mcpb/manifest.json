@@ -11,10 +11,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/khromov/simple-3d-modeling-mcp.git"
+    "url": "https://github.com/khromov/sketchpad-3d-model-mcp.git"
   },
-  "homepage": "https://github.com/khromov/simple-3d-modeling-mcp",
-  "support": "https://github.com/khromov/simple-3d-modeling-mcp/issues",
+  "homepage": "https://github.com/khromov/sketchpad-3d-model-mcp",
+  "support": "https://github.com/khromov/sketchpad-3d-model-mcp/issues",
   "keywords": [
     "3d-modeling",
     "openscad",

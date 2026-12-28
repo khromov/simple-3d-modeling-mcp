@@ -48,11 +48,11 @@
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/khromov/simple-3d-modeling-mcp.git"
+    "url": "git+https://github.com/khromov/sketchpad-3d-model-mcp.git"
   },
-  "homepage": "https://github.com/khromov/simple-3d-modeling-mcp#readme",
+  "homepage": "https://github.com/khromov/sketchpad-3d-model-mcp#readme",
   "bugs": {
-    "url": "https://github.com/khromov/simple-3d-modeling-mcp/issues"
+    "url": "https://github.com/khromov/sketchpad-3d-model-mcp/issues"
   },
   "author": "mazzanfar",
   "license": "GPL-2.0",
