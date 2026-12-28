@@ -43,6 +43,15 @@ describe("WasmEngine", () => {
     expect(computeStats(r.mesh!).colors).toEqual(["#ff0000"]);
   });
 
+  it("keeps how see-through a part without a colour is", async () => {
+    // OpenSCAD writes its default colour with the alpha. The preview depends on that.
+    const r = await engine.computeMesh(src('color(alpha = 0.3) cube(20); translate([30, 0, 0]) color("blue") cube(5);'));
+    const c = r.mesh!.colors!;
+    const seen = new Set(Array.from({ length: c.length / 4 }, (_, t) => c.subarray(t * 4, t * 4 + 4).join(",")));
+    expect([...seen].sort()).toEqual(["0,0,255,255", "249,215,44,76"]);
+    expect(computeStats(r.mesh!).colors).toEqual(["#0000ff"]); // see-through is not a colour
+  });
+
   it("applies parameter overrides", async () => {
     const r = await engine.computeMesh(src("size = 10; label = \"x\"; cube(size);"), { size: 20, label: "y" });
     expect(computeStats(r.mesh!).size).toEqual([20, 20, 20]);

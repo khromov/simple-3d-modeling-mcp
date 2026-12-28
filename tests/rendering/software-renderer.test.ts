@@ -193,6 +193,17 @@ describe("software renderer transparency", () => {
     expect(blueSeen(76)).toBeGreaterThan(500); // …a 30% one shows it, tinted
   });
 
+  it("shows what is inside a see-through part that has no colour of its own", () => {
+    // What OpenSCAD writes for color(alpha = 0.3): its own default colour, with that alpha.
+    const inner = box([-7, -7, -7], [7, 7, 7], [0, 0, 255]);
+    const render = (alpha: number) => renderMesh(merge(tinted([-20, -20, -20], [20, 20, 20], [249, 215, 44], alpha), inner), { ...SIZE, axes: false });
+    expect(bboxOf(render(255), isBlue).count).toBe(0);
+    expect(bboxOf(render(76), isBlue).count).toBeGreaterThan(500);
+    // The part is still drawn in the model colour, not in OpenSCAD's yellow: no green to speak of.
+    const yellowish: Pred = (r, g, b) => r > 150 && g > 150 && b < 100;
+    expect(bboxOf(render(76), yellowish).count).toBe(0);
+  });
+
   it("does not draw fully transparent faces", () => {
     const img = renderMesh(tinted([0, 0, 0], [10, 10, 10], [255, 0, 0], 0), { ...SIZE, axes: false });
     expect(bboxOf(img, notBackground).count).toBe(0);

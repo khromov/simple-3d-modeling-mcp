@@ -278,13 +278,12 @@ export function renderMesh(mesh: Mesh, opts: RenderOptions): RenderedImage {
   }
 
   // --- Rasterise --------------------------------------------------------------
-  // Faces with an explicit colour whose alpha is below 255 are transparent:
-  // they are blended over the opaque faces after those are drawn.
+  // Faces whose alpha is below 255 are transparent: they are blended over the opaque faces after those
+  // are drawn. That goes for faces without a colour too: color(alpha = 0.3) gives OpenSCAD's default
+  // colour with that alpha.
   const alpha = new Uint8Array(nt).fill(255);
   if (colors) {
-    for (let t = 0; t < nt; t++) {
-      if (!isDefaultColor(colors[t * 4], colors[t * 4 + 1], colors[t * 4 + 2])) alpha[t] = colors[t * 4 + 3];
-    }
+    for (let t = 0; t < nt; t++) alpha[t] = colors[t * 4 + 3];
   }
   const zbuf = new Float32Array(W * H).fill(-Infinity);
   const fid = new Int32Array(W * H).fill(-1);
