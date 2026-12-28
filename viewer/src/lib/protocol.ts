@@ -5,6 +5,8 @@
  * /open-in-slicer/:version?slicer=…
  */
 
+import type { MassProperties, StressSetup, StressStatus } from "../../../src/lab/types.js";
+
 export interface HistoryEntry {
   version: number;
   title: string;
@@ -23,6 +25,10 @@ export interface ModelUpdate extends HistoryEntry {
   type: "model-update";
   is2D: boolean;
   stats: ModelStats;
+  /** Other objects to show with the model; their meshes are at GET /mesh/:version/:index. */
+  objects: { name: string; color: string; held: boolean; /** Weighs what the print settings make of it. */ printed: boolean; mass: MassProperties }[];
+  /** Changes whenever `objects` does. */
+  objectsRevision: number;
 }
 
 export interface ModelHistory {
@@ -30,7 +36,27 @@ export interface ModelHistory {
   versions: HistoryEntry[];
 }
 
-export type ServerMessage = ModelUpdate | ModelHistory;
+/** Someone (another page or the AI) changed the force test of a version. */
+export interface StressSetupMessage {
+  type: "stress-setup";
+  version: number;
+  setup: StressSetup;
+}
+
+export interface StressStatusMessage {
+  type: "stress-status";
+  version: number;
+  status: StressStatus;
+}
+
+/** The AI ran a test: bring the page to where its result shows. */
+export interface ShowMode {
+  type: "show-mode";
+  mode: "model" | "table" | "stress";
+}
+
+export type LabMessage = StressSetupMessage | StressStatusMessage | ShowMode;
+export type ServerMessage = ModelUpdate | ModelHistory | LabMessage;
 
 /** GET /source/:version (404 when the version has none); ModelSource in src/viewer/viewer-state.ts. */
 export interface ModelSource {

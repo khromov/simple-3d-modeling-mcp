@@ -187,7 +187,7 @@ export class WasmEngine extends BaseEngine {
       files.push({ path: toVfsPath(dep.path), data: dep.data });
       if (dep.path.toLowerCase().endsWith(".scad")) corpus += "\n" + decoder.decode(dep.data);
     }
-    for (const extra of job.extraFiles ?? []) files.push({ path: posix.join(workDir, extra.name), data: extra.data });
+    for (const extra of [...(src.files ?? []), ...(job.extraFiles ?? [])]) files.push({ path: posix.join(workDir, extra.name), data: extra.data });
 
     const args = [mainPath, ...(job.args ?? []), ...paramArgs(job.params), "-o", outputPath];
     const libraries = this.libraries.filter((name) => corpus.includes(name));

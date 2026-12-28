@@ -135,7 +135,8 @@ function makeNormalizer(outDir) {
     return s
       .replace(/http:\/\/(localhost|127\.0\.0\.1):\d+/g, "http://$1:<PORT>")
       .replace(/evaluated in \d+(\.\d+)?s/g, "evaluated in <T>s")
-      .replace(/\bin \d+(\.\d+)? ?ms\b/g, "in <T>ms");
+      .replace(/\bin \d+(\.\d+)? ?ms\b/g, "in <T>ms")
+      .replace(/ mm in \d+(\.\d+)? s\./g, " mm in <T> s.");
   };
 
   const walk = (v, key) => {
@@ -211,6 +212,22 @@ async function mainSession(s, rec) {
   await call("custom views", "render_multiview", { code: "cube(1);", views: ["iso", "bottom"], width: 128, height: 128 });
   await call("bad view enum (schema)", "render_multiview", { code: "cube(1);", views: ["sideways"] }, "isError");
   await call("4 frames", "render_turntable", { code: "cube(5);", frames: 4, width: 128, height: 128 });
+
+  // physics lab: loads Rapier from assets/ and runs the solver in its worker, both of which depend on the package layout
+  const shelf = "cube([60, 20, 5]);";
+  await call("no model yet or 2D", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8, h=100);" }], width: 256, height: 256 }, "any");
+  await call("shelf for objects", "render", { code: shelf, width: 256, height: 256 });
+  await call("fits", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8, h=100);", position: [20, 10, 5], weight_g: 9 }], width: 256, height: 256 });
+  await call("collides", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8, h=100);", position: [20, 10, 2] }], width: 256, height: 256 });
+  await call("broken object", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8" }] }, "isError");
+  await call("stand", "physics_test", { code: shelf, test: "stand", width: 256, height: 256 });
+  await call("drop", "physics_test", { code: shelf, test: "drop", height_mm: 50, width: 256, height: 256 });
+  await call("2D design", "physics_test", { code: "square(10);", test: "stand" }, "isError");
+  const held = [{ at: { side: "left" }, kind: "fixed" }];
+  await call("shelf", "stress_test", { code: shelf, supports: held, loads: [{ at: { side: "right" }, force: [0, 0, -5] }], quality: "fast", width: 256, height: 256 });
+  await call("place off the model", "stress_test", { code: shelf, supports: held, loads: [{ at: { point: [0, 0, 500] }, force: [0, 0, -5] }], quality: "fast" }, "isError");
+  await call("unknown plastic (schema)", "stress_test", { code: shelf, print: { material: "wood" } }, "isError");
+  await call("after a test", "stress_setup");
 
   // export
   await call("3mf with title", "export", { code: 'color("red") cube(10);', format: "3mf", title: "Red cube" });

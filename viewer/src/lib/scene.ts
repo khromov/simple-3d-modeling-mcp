@@ -29,6 +29,7 @@ import {
   WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { jumpTo } from "./camera.js";
 import type { ViewerMesh } from "./mesh.js";
 
 Object3D.DEFAULT_UP.set(0, 0, 1); // OpenSCAD is Z-up
@@ -111,6 +112,8 @@ export class ViewerScene {
   #gridSize = 200;
   #mesh: Mesh | null = null;
   #edges: LineSegments | null = null;
+  /** Other objects shown with the model, placed like it. */
+  readonly #objects = new Group();
   /** Per triangle: 1 = painted with the model colour. */
   #defaultMask: Uint8Array | null = null;
   #home: { position: Vector3; target: Vector3 } | null = null;
@@ -136,7 +139,7 @@ export class ViewerScene {
       onAutoRotateStop?.();
     });
     this.#hemi.position.set(0, 0, 1);
-    this.#scene.add(this.#hemi, this.#key, this.#fill, this.#axes);
+    this.#scene.add(this.#hemi, this.#key, this.#fill, this.#axes, this.#objects);
     this.#applyTheme();
   }
 
@@ -175,6 +178,7 @@ export class ViewerScene {
   setEdges(visible: boolean): void {
     this.#showEdges = visible;
     if (this.#edges) this.#edges.visible = visible;
+    for (const o of this.#objects.children) if (o instanceof LineSegments) o.visible = visible;
   }
 
   setWireframe(on: boolean): void {
@@ -199,9 +203,7 @@ export class ViewerScene {
   }
 
   resetView(): void {
-    if (!this.#home) return;
-    this.#camera.position.copy(this.#home.position);
-    this.#controls.target.copy(this.#home.target);
+    if (this.#home) jumpTo(this.#controls, this.#camera, this.#home);
   }
 
   /** Replaces the model. Keeps the camera unless the model's size changed a lot. */
@@ -223,6 +225,7 @@ export class ViewerScene {
     // Sit the model on the grid, centred in X/Y.
     const offset = new Vector3(-c.x, -c.y, -box.min.z);
     mesh.position.copy(offset);
+    this.#objects.position.copy(offset);
     this.#scene.add(mesh);
     const edges = new LineSegments(new EdgesGeometry(geo, 35), this.#edgeMaterial);
     edges.position.copy(offset);
@@ -255,9 +258,24 @@ export class ViewerScene {
     this.#fill.position.set(-radius * 3, radius * 2, -radius);
   }
 
+  /** Shows other objects with the model, in its coordinates. They have their own colours and do not affect the framing. */
+  setObjects(meshes: ViewerMesh[]): void {
+    for (const o of this.#objects.children) (o as Mesh).geometry.dispose();
+    this.#objects.clear();
+    for (const data of meshes) {
+      const geometry = new BufferGeometry();
+      geometry.setAttribute("position", new BufferAttribute(data.positions, 3));
+      geometry.setAttribute("color", new BufferAttribute(data.colors, 3));
+      const edges = new LineSegments(new EdgesGeometry(geometry, 35), this.#edgeMaterial);
+      edges.visible = this.#showEdges;
+      this.#objects.add(new Mesh(geometry, this.#material), edges);
+    }
+  }
+
   dispose(): void {
     this.#renderer.setAnimationLoop(null);
     this.#removeModel();
+    this.setObjects([]);
     this.#grid?.dispose();
     this.#controls.dispose();
     this.#material.dispose();
