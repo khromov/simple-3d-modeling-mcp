@@ -55,7 +55,7 @@ describe("WasmEngine", () => {
   it("reports empty geometry as an error", async () => {
     const r = await engine.computeMesh(src("difference() { cube(5); cube(10); }"));
     expect(r.ok).toBe(false);
-    expect(r.log.errors).toContain("Current top level object is empty.");
+    expect(r.log.errors).toContain("ERROR: Current top level object is empty.");
   });
 
   it("supports text() with bundled fonts", async () => {

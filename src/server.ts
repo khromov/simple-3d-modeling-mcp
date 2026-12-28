@@ -246,16 +246,28 @@ export function createServer(opts: CreateServerOptions): AppServer {
   const physics = new PhysicsService();
   let browserOpened = false;
 
-  /** Wraps a handler: user errors and oversized payloads become isError results instead of protocol errors. */
+  /** Settles when the last tool call that came in is done. */
+  let lastCall: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Wraps a handler: user errors and oversized payloads become isError results instead of protocol errors.
+   * Tool calls run one at a time, in the order they arrive. The transport starts them in parallel, but a
+   * save must finish before the render sent after it, two exports must not pick the same free file name,
+   * and two OpenSCAD jobs at once can crash Node 26 (SIGILL).
+   */
   const handle =
     <A extends unknown[]>(fn: (...args: A) => Promise<ToolResult>) =>
-    async (...args: A): Promise<ToolResult> => {
-      try {
-        return enforceInlineLimit(await fn(...args));
-      } catch (e) {
-        if (e instanceof UserError) return errorResult(e.message);
-        return errorResult(`Internal error: ${(e as Error).message ?? e}`);
-      }
+    (...args: A): Promise<ToolResult> => {
+      const result = lastCall.then(async () => {
+        try {
+          return enforceInlineLimit(await fn(...args));
+        } catch (e) {
+          if (e instanceof UserError) return errorResult(e.message);
+          return errorResult(`Internal error: ${(e as Error).message ?? e}`);
+        }
+      });
+      lastCall = result.catch(() => {});
+      return result;
     };
 
   async function loadModel(args: { code?: string; file?: string }, params?: Params) {

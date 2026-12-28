@@ -1,5 +1,6 @@
 {
-  // The browser app, checked by svelte-check (which needs TypeScript 6; see package.json).
+  // The browser app, checked by svelte-check. TypeScript 7 reads .svelte files through this content mapper.
+  "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
