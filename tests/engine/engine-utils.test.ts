@@ -55,6 +55,13 @@ describe("parseLog", () => {
     expect(log.errors).toHaveLength(2);
   });
 
+  it("drops the line that only repeats a parser error, with and without the ERROR prefix", () => {
+    const parser = "ERROR: Parser error: syntax error in file input.scad, line 1";
+    for (const repeat of ["ERROR: Can't parse file 'input.scad'!", "Can't parse file 'input.scad'!"]) {
+      expect(parseLog([parser, repeat]).errors).toEqual([parser]);
+    }
+  });
+
   it("formats and rewrites", () => {
     const log = rewritePaths({ errors: ["in /work/input.scad, line 1"], warnings: [], echo: ["1"] }, [["/work/input.scad", "input.scad"]]);
     expect(log.errors[0]).toBe("in input.scad, line 1");

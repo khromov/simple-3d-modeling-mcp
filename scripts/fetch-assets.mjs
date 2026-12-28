@@ -29,15 +29,15 @@ const MANIFEST = join(ASSETS, "manifest.json");
 // The newest day's snapshot can still be rebuilt under the same name (2026.11.12 was, late that
 // day), so pin one that is a few days old.
 const OPENSCAD = {
-  version: "2026.11.12",
-  url: "https://files.openscad.org/snapshots/OpenSCAD-2026.11.12-WebAssembly-web.zip",
-  sha256: "2d9cccd2bda9593a1208a7b5b12a45be72b78eb9a4226ef8d3d3f74a139f733e",
+  version: "2026.12.22",
+  url: "https://files.openscad.org/snapshots/OpenSCAD-2026.12.22-WebAssembly-web.zip",
+  sha256: "f2aa459380d0c1cf8fc20b8f112e71d41ebe1c63d42c7c260ebdb6298f8ad574",
 };
 
 const BOSL2 = {
-  tag: "v2.0.785",
-  url: "https://codeload.github.com/BelfrySCAD/BOSL2/tar.gz/refs/tags/v2.0.785",
-  sha256: "bf3af21a9cdb12afb68baa392c74aaf4cc2430a8d4ac3657da7c95794f8f94bc",
+  tag: "v2.0.794",
+  url: "https://codeload.github.com/BelfrySCAD/BOSL2/tar.gz/refs/tags/v2.0.794",
+  sha256: "419d1115f0f2444d3046e44cec139d70870c5380e5e0d36790129c119c6b1550",
 };
 
 const FONT_FILES = [
