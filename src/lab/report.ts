@@ -73,6 +73,13 @@ export interface Verdict {
   noForecast?: string;
 }
 
+/**
+ * Below this safety factor a part breaks even at a spot whose number is uncertain. The factor at a support or
+ * in a sharp corner falls with every finer grid: parts that a hand calculation puts exactly at their limit
+ * came out near 0.6 at normal quality and 0.4 at fine.
+ */
+const SURELY_BREAKS = 0.4;
+
 /** What a result means in plain words. `where` replaces the coordinates, e.g. when the spot is marked in a picture. */
 export function verdict(summary: StressSummary, where = `at ${list(summary.safetyFactor.at)}`): Verdict {
   const s = summary.safetyFactor.value;
@@ -91,10 +98,19 @@ export function verdict(summary: StressSummary, where = `at ${list(summary.safet
       summary.peakAt === "support"
         ? ["Where the part is held", "Spread the hold over a larger area, or thicken the part there."]
         : ["A sharp inner corner", "Round that corner with a fillet."];
+    if (s < SURELY_BREAKS) {
+      return {
+        word: "Breaks",
+        level: "bad",
+        text: `${spot}, ${where}, holds only about ${s.toFixed(s < 0.1 ? 2 : 1)}× this load. The exact number at such a spot is uncertain, but this is far too little. The rest of the part holds ${times(rest)}. ${fix}`,
+        noForecast: "the part does not hold the load in the first place.",
+      };
+    }
     return {
       word: "Weak spot",
       level: "warn",
       text: `${spot}, ${where}, holds roughly ${s.toFixed(1)}× this load${s < 1 ? ", so it may crack there" : ""}. The exact number at such a spot is uncertain. The rest of the part holds ${times(rest)}${rest < 2 ? ", which is little margin for a printed part" : ""}. ${fix}`,
+      ...(s < 1 && { noForecast: "the part may not hold the load in the first place." }),
     };
   }
   const first = `${summary.weakestIn === "layer bond" ? "the layers would come apart" : "the plastic would give"} first ${where}.`;

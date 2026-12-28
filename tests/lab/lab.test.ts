@@ -5,6 +5,7 @@ import { Lab, type LabMessage } from "../../src/lab/lab.js";
 import { fieldMesh, renderStressPng } from "../../src/lab/picture.js";
 import { describeResult, describeSetup, verdict } from "../../src/lab/report.js";
 import { defaultSetup, parseWith, selectorSchema, setupSchema } from "../../src/lab/setup.js";
+import type { Vec3 } from "../../src/lab/types.js";
 import { decodePng } from "../../src/rendering/png.js";
 import { parseView } from "../../src/rendering/camera.js";
 import { box } from "../helpers/meshes.js";
@@ -141,8 +142,23 @@ describe("result picture and text", () => {
     expect(text).toMatch(/^Weak spot: A sharp inner corner, at \[5, 0, 4\], holds roughly 0\.8× this load, so it may crack there\./);
     expect(text).toContain("The rest of the part holds 3.2×. Round that corner with a fillet.");
     expect(describeResult(defaultSetup(), { ...summary, safetyElsewhere: { value: 1.5, at: [0, 0, 0] } }, 1)).toContain("holds 1.5×, which is little margin for a printed part.");
+    // It may crack there, so no promise about the years to come either. Above 1 there is a forecast.
+    expect(verdict(summary)).toMatchObject({ level: "warn", noForecast: expect.stringContaining("may not hold") });
+    expect(verdict({ ...summary, safetyFactor: { value: 1.2, at: [5, 0, 4] } }).noForecast).toBeUndefined();
     // When the rest fails as well, there is nothing to soften.
     expect(describeResult(defaultSetup(), { ...summary, safetyElsewhere: { value: 0.9, at: [0, 0, 0] } }, 1)).toMatch(/^Breaks/);
+  });
+
+  it("says that a part breaks when even an uncertain spot is far too weak", () => {
+    const at: Vec3 = [2.3, 21.6, 0];
+    const { summary } = fakeResult({ safetyFactor: { value: 0.2, at }, peakAt: "support", safetyElsewhere: { value: 1.1, at: [0, 0, 0] } });
+    const text = describeResult(defaultSetup(), summary, 1);
+    expect(text).toMatch(/^Breaks: Where the part is held, at \[2\.3, 21\.6, 0\], holds only about 0\.2× this load\./);
+    expect(text).toContain("The rest of the part holds 1.1×. Spread the hold over a larger area");
+    expect(text).toContain("Sag over time: not given");
+    expect(verdict(summary).level).toBe("bad");
+    expect(verdict({ ...summary, safetyFactor: { value: 0.4, at } }).word).toBe("Weak spot");
+    expect(verdict({ ...summary, safetyFactor: { value: 0.03, at } }).text).toContain("about 0.03× this load");
   });
 
   it("does not promise strength in the warm that was measured cool", () => {
