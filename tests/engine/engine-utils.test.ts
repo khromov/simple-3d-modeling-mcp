@@ -114,6 +114,11 @@ describe("paramArgs", () => {
     expect(paramArgs({ $fn: 64 })).toEqual(["-D", "$fn=64"]);
   });
 
+  it("writes backspace and form feed as escapes that OpenSCAD knows", () => {
+    // JSON's \b and \f are not escapes in OpenSCAD: it drops the backslash and keeps the letter.
+    expect(paramArgs({ s: "a\bb\fc", path: "C:\\bin\\fonts" })).toEqual(["-D", 's="a\\u0008b\\u000cc"', "-D", 'path="C:\\\\bin\\\\fonts"']);
+  });
+
   it("serialises params deterministically", () => {
     expect(stableParams({ b: 1, a: 2 })).toBe(stableParams({ a: 2, b: 1 }));
   });

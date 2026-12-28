@@ -48,6 +48,12 @@ describe("WasmEngine", () => {
     expect(computeStats(r.mesh!).size).toEqual([20, 20, 20]);
   });
 
+  it("passes every character of a string override on", async () => {
+    const text = 'a\bb\fc\td\ne"f\\b\u0001';
+    const r = await engine.validate(src("s = \"\"; echo(len(s), [for (c = s) ord(c)]);"), { s: text });
+    expect(r.log).toEqual({ errors: [], warnings: [], echo: [`${text.length}, [${[...text].map((c) => c.charCodeAt(0)).join(", ")}]`] });
+  });
+
   it("returns echo output and warnings", async () => {
     const r = await engine.computeMesh(src('echo("w", 42); cube(w);'));
     expect(r.ok).toBe(true);
