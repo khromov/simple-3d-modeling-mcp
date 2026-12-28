@@ -25,7 +25,7 @@
 
 <nav aria-label="Mode">
   {#each MODES as { id, label, icon: Icon, title } (id)}
-    {@const off = flat && id !== "model"}
+    {const off = $derived(flat && id !== "model")}
     <button
       class={{ on: mode === id }}
       aria-current={mode === id ? "page" : undefined}
