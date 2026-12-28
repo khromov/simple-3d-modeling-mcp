@@ -159,6 +159,25 @@ describe("show_with_model", () => {
     expect(textOf(held)).toMatch(/- Wire: .* · moves with the model · fits: does not cut into the model$/m);
   });
 
+  it("tells objects with the same name apart", async () => {
+    await call("render", { code: "cube([40, 40, 2]);", title: "Plate", width: 64, height: 64 });
+    const pin = (x: number, name = "Pin") => ({ name, code: "cylinder(d = 3, h = 10, $fn = 12);", position: [x, 10, 2] });
+    const r = await call("show_with_model", { objects: [pin(10), pin(20, "Pin 2"), pin(30), pin(35, " Pin ")], width: 64, height: 64 });
+    expect(textOf(r).match(/^- [^:]+/gm)).toEqual(["- Pin", "- Pin 2", "- Pin 3", "- Pin 4"]);
+    expect(app.viewer.state.latest!.objects.map((o) => o.name)).toEqual(["Pin", "Pin 2", "Pin 3", "Pin 4"]);
+    await call("show_with_model", { objects: [] });
+  });
+
+  it("refuses a position that is out of this world", async () => {
+    await call("render", { code: "cube(20);", title: "Block", width: 64, height: 64 });
+    const far = await call("show_with_model", { objects: [{ name: "Far", code: "cube(5);", position: [1e39, 0, 0] }], width: 64, height: 64 });
+    expect(far.isError).toBe(true);
+    expect(app.viewer.state.latest!.objects).toEqual([]);
+    const near = await call("show_with_model", { objects: [{ name: "Near", code: "cube(5);", position: [-10_000, 0, 10_000] }], width: 64, height: 64 });
+    expect(near.isError).toBeFalsy();
+    await call("show_with_model", { objects: [] });
+  });
+
   it("changes nothing when one of the objects is broken", async () => {
     await call("show_with_model", { objects: [phone(71)], width: 64, height: 64 });
     const r = await call("show_with_model", { objects: [phone(70), { name: "Broken", code: "cube([1, 2" }], width: 64, height: 64 });

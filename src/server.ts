@@ -113,6 +113,10 @@ const titleSchema = z.string().max(80).optional().describe("Short name for this 
 
 const viewEnum = z.enum(["front", "back", "right", "left", "top", "bottom", "perspective", "iso"]);
 
+/** A coordinate, within the bounds of the force test's (src/lab/setup.ts). Far beyond them a 32-bit float is Infinity. */
+const mm = z.number().min(-10_000).max(10_000);
+
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -265,6 +269,17 @@ const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i;
 function sanitizeName(name: string): string {
   const clean = name.replace(/[^A-Za-z0-9 _.-]+/g, "").trim().replace(/\s+/g, "-").slice(0, 80).replace(/^\.+|\.+$/g, "");
   return clean.replace(DEVICE_NAME, "$1_") || "model";
+}
+
+/** Objects are told apart by their names, in the report and in the viewer: a second "Pin" becomes "Pin 2". */
+function numberDuplicates(names: string[]): string[] {
+  const used = new Set<string>();
+  return names.map((name) => {
+    let unique = name;
+    for (let n = 2; used.has(unique); n++) unique = `${name} ${n}`;
+    used.add(unique);
+    return unique;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -638,7 +653,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
               name: z.string().min(1).max(40).describe('What it is, e.g. "Phone"'),
               ...sourceShape,
               params: paramsSchema,
-              position: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Where its origin goes, in the model's coordinates, mm (default [0, 0, 0])"),
+              position: z.tuple([mm, mm, mm]).optional().describe("Where its origin goes, in the model's coordinates, mm (default [0, 0, 0])"),
               rotation: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Turned first, in degrees like OpenSCAD's rotate([x, y, z])"),
               color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('For parts without color(), e.g. "#303338"'),
               weight_g: z.number().min(0.1).max(100_000).optional().describe("Real weight in grams, e.g. 185 for a phone. Default: as if printed like the model."),
@@ -678,6 +693,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
           held: o.moves_with_model ?? true,
         });
       }
+      for (const [i, name] of numberDuplicates(objects.map((o) => o.name)).entries()) objects[i].name = name;
       viewer.setObjects(version, objects);
       const report = await describeObjects(version);
       const viewerUrl = await startViewer();
