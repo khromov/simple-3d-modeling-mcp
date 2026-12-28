@@ -49,6 +49,16 @@ describe("dragging", () => {
     expect(horizon[1]).toBe(650);
   });
 
+  it("does not swing from side to side when the pointer is at the horizon", () => {
+    // A low camera, so that the horizon is on screen. The place on the level plane is then very far off.
+    const low = { point: [0, 0, 20] as Vec3, view: unit([0, 800, -130]) };
+    const at = (sideways: number) => dragTarget({ origin: [0, -800, 150], direction: unit([sideways, 1, 0.01]) }, low, "slide");
+    expect(at(0)[0]).toBeCloseTo(0, 6);
+    expect(at(0)[1]).toBe(650);
+    // It used to be at one far corner of the table and at the other: 1800 mm apart.
+    expect(Math.abs(at(0.002)[0] - at(-0.002)[0])).toBeLessThan(10);
+  });
+
   it("stays within reach", () => {
     const far = dragTarget(through([5000, 0, 3000]), start, "lift");
     expect(far[0]).toBeLessThanOrEqual(900);

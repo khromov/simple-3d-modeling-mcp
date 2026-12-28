@@ -56,11 +56,25 @@ export function dragTarget(ray: Ray, start: DragStart, style: DragStyle): Vec3 {
     }
   }
   if (above === 0) return [...start.point]; // seen exactly edge-on, the whole plane is under the pointer
-  // Toward the plane, at least a little: a ray that runs level or away from it gets a place far off, which inReach() brings back.
+  // Toward the plane, at least a little: a ray that runs level or away from it gets a place far off, and stops where it leaves reach.
   const slope = above > 0 ? Math.max(ray.direction[2], LEVEL) : Math.min(ray.direction[2], -LEVEL);
-  const hit = along(ray, above / slope);
+  const hit = along(ray, untilOutOfReach(ray, above / slope));
   hit[2] = start.point[2];
   return inReach(hit, start.point[2]);
+}
+
+/**
+ * How far along the ray to go at most, so as not to pass the reach over the table. A place far off must come
+ * back along the ray: brought back to the reach in x and y separately, a pointer at the horizon would
+ * throw the thing from one far corner of the table to the other with the smallest move sideways.
+ */
+function untilOutOfReach(ray: Ray, t: number): number {
+  let far = t;
+  for (const k of [0, 1]) {
+    const d = ray.direction[k];
+    if (d !== 0) far = Math.min(far, ((d > 0 ? REACH[k] : -REACH[k]) - ray.origin[k]) / d);
+  }
+  return Math.max(0, far);
 }
 
 function inReach([x, y, z]: Vec3, floor: number): Vec3 {
