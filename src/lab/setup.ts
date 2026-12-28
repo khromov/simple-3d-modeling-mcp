@@ -3,10 +3,17 @@
 import { z } from "zod";
 import { UserError } from "../errors.js";
 import { DEFAULT_PRINT } from "./materials.js";
-import type { PrintSettings, StressSetup } from "./types.js";
+import type { PrintSettings, StressSetup, Vec3 } from "./types.js";
 
+/**
+ * Three numbers, such as [x, y, z]. An array of length 3 and not z.tuple(): that becomes a list under `items`,
+ * which JSON Schema 2020-12 does not allow, and Claude drops every tool whose input schema is invalid.
+ */
+export const vec3Of = (value: z.ZodNumber) => z.array(value).length(3) as unknown as z.ZodType<Vec3, Vec3>;
+
+/** A coordinate. Far beyond these bounds a 32-bit float is Infinity. */
 const mm = z.number().min(-10_000).max(10_000);
-const vec3 = z.tuple([mm, mm, mm]);
+export const vec3 = vec3Of(mm);
 
 export const materialSchema = z.enum(["pla", "petg", "abs", "asa", "pc", "pa", "custom"]);
 
@@ -46,7 +53,7 @@ export const supportSchema = z.object({
 const newtons = z.number().min(-1_000_000).max(1_000_000);
 export const loadSchema = z.object({
   at: selectorSchema,
-  force: z.tuple([newtons, newtons, newtons]).describe("Total force [x, y, z] in newtons. 1 kg hanging or resting = [0, 0, -9.81]."),
+  force: vec3Of(newtons).describe("Total force [x, y, z] in newtons. 1 kg hanging or resting = [0, 0, -9.81]."),
 });
 
 export const setupSchema = z.object({

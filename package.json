@@ -69,6 +69,7 @@
     "@types/node": "^26.6.12",
     "@types/ws": "^8.18.2",
     "adm-zip": "^0.6.1",
+    "ajv": "^8.21.0",
     "dejavu-fonts-ttf": "^2.37.3",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"

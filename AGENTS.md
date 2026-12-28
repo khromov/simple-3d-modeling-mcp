@@ -100,7 +100,7 @@ Request flow: a tool handler calls `prepareSource({ code | file })`, then `Model
 
 ## Adding or changing a tool
 
-1. Register it in `src/server.ts` with `server.tool({ name, title, description, schema: z.object({ … }), annotations }, handle(async (args) => …))`: zod fields with bounds, and `annotations` (`readOnlyHint`, `destructiveHint`, …). Tools without inputs omit `schema`. tmcp validates arguments before the handler runs and turns failures into `isError` results.
+1. Register it in `src/server.ts` with `server.tool({ name, title, description, schema: z.object({ … }), annotations }, handle(async (args) => …))`: zod fields with bounds, and `annotations` (`readOnlyHint`, `destructiveHint`, …). Tools without inputs omit `schema`. tmcp validates arguments before the handler runs and turns failures into `isError` results. Do not use `z.tuple()`: it becomes `items: [...]`, which JSON Schema 2020-12 does not allow, and Claude drops the whole tool. For coordinates use `vec3` / `vec3Of()` from `lab/setup.ts`; `tests/tool-schemas.test.ts` checks every tool.
 2. Model tools take `code` or `file` (`sourceShape`) plus `params` (`paramsSchema`), and go through `ModelService` so the cache is shared.
 3. Update the `tools` list in `mcpb/manifest.json`, the Tools table in `README.md`, and the expected tool list in `tests/server.test.ts`.
 4. Add MCP-level tests in `tests/server.test.ts`; they use a `@tmcp/transport-in-memory` session and the real WASM engine.

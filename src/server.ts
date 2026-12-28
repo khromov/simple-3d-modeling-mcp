@@ -24,8 +24,8 @@ import { MATERIALS } from "./lab/materials.js";
 import { collides, mainColor, massOf, OBJECT_COLORS, objectMass, overlapVolume, placeMesh, type PlacedObject } from "./lab/objects.js";
 import { renderStressPng } from "./lab/picture.js";
 import { describePrint, describeResult, describeSetup, materialTable } from "./lab/report.js";
-import { changePrint, loadSchema, printSchema, supportSchema } from "./lab/setup.js";
-import type { StressSetup, Vec3 } from "./lab/types.js";
+import { changePrint, loadSchema, printSchema, supportSchema, vec3, vec3Of } from "./lab/setup.js";
+import type { StressSetup } from "./lab/types.js";
 import { launch } from "./launch.js";
 import { ModelService, type Model } from "./model-service.js";
 import { bundledLibraries, bundledLibraryVersion, PACKAGE_NAME, PACKAGE_VERSION } from "./paths.js";
@@ -113,8 +113,8 @@ const titleSchema = z.string().max(80).optional().describe("Short name for this 
 
 const viewEnum = z.enum(["front", "back", "right", "left", "top", "bottom", "perspective", "iso"]);
 
-/** A coordinate, within the bounds of the force test's (src/lab/setup.ts). Far beyond them a 32-bit float is Infinity. */
-const mm = z.number().min(-10_000).max(10_000);
+/** Degrees like OpenSCAD's rotate([x, y, z]). */
+const angles = vec3Of(z.number());
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -654,8 +654,8 @@ export function createServer(opts: CreateServerOptions): AppServer {
               name: z.string().min(1).max(40).describe('What it is, e.g. "Phone"'),
               ...sourceShape,
               params: paramsSchema,
-              position: z.tuple([mm, mm, mm]).optional().describe("Where its origin goes, in the model's coordinates, mm (default [0, 0, 0])"),
-              rotation: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Turned first, in degrees like OpenSCAD's rotate([x, y, z])"),
+              position: vec3.optional().describe("Where its origin goes, in the model's coordinates, mm (default [0, 0, 0])"),
+              rotation: angles.optional().describe("Turned first, in degrees like OpenSCAD's rotate([x, y, z])"),
               color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('For parts without color(), e.g. "#303338"'),
               weight_g: z.number().min(0.1).max(100_000).optional().describe("Real weight in grams, e.g. 185 for a phone. Default: as if printed like the model."),
               moves_with_model: z
@@ -682,7 +682,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
         const { src, outcome } = await loadModel(o, o.params);
         if (!outcome.ok) return failure(`"${o.name}" could not be built. Nothing was changed.`, outcome.log);
         if (outcome.model.is2D) throw new UserError(`"${o.name}" is a 2D design. linear_extrude() it. Nothing was changed.`);
-        const position = (o.position ?? [0, 0, 0]) as Vec3, rotation = (o.rotation ?? [0, 0, 0]) as Vec3;
+        const position = o.position ?? [0, 0, 0], rotation = o.rotation ?? [0, 0, 0];
         const color = o.color ?? OBJECT_COLORS[i % OBJECT_COLORS.length];
         const mesh = placeMesh(outcome.model.mesh, position, rotation, color);
         objects.push({
@@ -717,8 +717,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       schema: z.object({
         ...sourceShape,
         test: z.enum(["stand", "tip", "push", "drop"]),
-        rotation: z
-          .tuple([z.number(), z.number(), z.number()])
+        rotation: angles
           .optional()
           .describe("Turn the model before it is put down, in degrees like OpenSCAD's rotate([x, y, z]). Default: as modelled."),
         directions: z
@@ -752,7 +751,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const print = changePrint(setup.print, args.print);
 
       const held = version.objects.filter((o) => o.held), loose = version.objects.filter((o) => !o.held);
-      const rotation = args.rotation as Vec3 | undefined;
+      const { rotation } = args;
       const run: TableTest =
         args.test === "stand" ? { test: "stand", rotation }
         : args.test === "tip" ? { test: "tip", rotation, directions: args.directions }
