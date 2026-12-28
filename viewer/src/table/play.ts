@@ -29,6 +29,7 @@ import { getMass, getObjectMass } from "../lib/api.js";
 import { decodeViewerMesh, type ViewerMesh } from "../lib/mesh.js";
 import { mergeViewerMeshes, type ShownObject } from "../lib/objects.js";
 import { dragTarget, type DragStart, type DragStyle } from "./drag.js";
+import { clickLostPresses } from "./presses.js";
 import { pushDirection } from "./pushing.js";
 import { ShapeBuilder } from "./shapes.js";
 import { TableStage } from "./stage.js";
@@ -163,6 +164,9 @@ export class TablePlay {
   #print: Print | null = null;
   #printTurn = 0;
   #followTurn = 0;
+  /** Settles when the version on show is on the table, or could not be put there. Before the first one it waits for that. */
+  #followed: Promise<void>;
+  #firstFollow = () => {};
   #current: { version: number; title: string; revision: number } | null = null;
   /** Objects shown with the model that are not held by it. */
   #loose: { name: string; anywhere: boolean; what: LooseData }[] = [];
@@ -191,6 +195,7 @@ export class TablePlay {
   constructor(emit: (snapshot: Snapshot) => void, placeLabel: (at: { x: number; y: number } | null) => void) {
     this.#emit = emit;
     this.#placeLabel = placeLabel;
+    this.#followed = new Promise((resolve) => (this.#firstFollow = resolve));
     this.stage = new TableStage(TABLE, (seconds) => this.#frame(seconds));
     this.#listen(this.stage.canvas);
     this.#ready = RAPIER.init().then(() => {
@@ -229,7 +234,7 @@ export class TablePlay {
     }
     if (this.#closed) return;
     const turn = ++this.#followTurn;
-    await this.#busy(async () => {
+    this.#followed = this.#busy(async () => {
       this.#print = print;
       const changed = this.#current?.revision !== revision;
       if (changed) this.#versions.delete(version); // it holds something else now
@@ -292,6 +297,8 @@ export class TablePlay {
       if (this.#print !== print && this.#printed.length > 0) void this.setPrint(this.#print!);
       if (unplaced) throw unplaced;
     });
+    this.#firstFollow();
+    await this.#followed;
     if (turn === this.#followTurn) this.#refused = this.#problem !== null && !(this.#current?.version === version && this.#current.revision === revision);
   }
 
@@ -334,12 +341,27 @@ export class TablePlay {
     });
   }
 
+  /**
+   * Waits until the version on show is on the table. What is added before that would be lost: there is nothing to
+   * add it to yet, or it is still the old version's turn, whose copies are then swapped for the new one.
+   */
+  async #untilFollowed(): Promise<void> {
+    for (let waited: unknown; waited !== this.#followed; ) await (waited = this.#followed);
+  }
+
   /** Another copy of a version; the current one by default. */
-  async addCopy(version?: number, title?: string): Promise<void> {
-    const v = version ?? this.#current?.version;
-    if (v === undefined || !this.#print) return;
-    const name = title ?? (v === this.#current?.version ? this.#current.title : `Version ${v}`);
+  addCopy(version?: number, title?: string): Promise<void> {
+    return this.#copy(() => ({ version, title }));
+  }
+
+  /** `of` is asked once the version on show is on the table. */
+  async #copy(of: () => { version?: number; title?: string }): Promise<void> {
     await this.#busy(async () => {
+      await this.#untilFollowed();
+      if (this.#closed) return;
+      const { version: v = this.#current?.version, title } = of();
+      if (v === undefined || !this.#print) throw new Error("The model is not on the table, so there is nothing to copy.");
+      const name = title ?? (v === this.#current?.version ? this.#current.title : `Version ${v}`);
       const [, data] = await Promise.all([this.#ready, this.#version(v), this.#mass(v)]);
       const mass = await this.#massNow(v);
       if (this.#closed) return;
@@ -350,7 +372,7 @@ export class TablePlay {
 
   async addObject(kind: ObjectKind): Promise<void> {
     await this.#busy(async () => {
-      await this.#ready;
+      await Promise.all([this.#ready, this.#untilFollowed()]);
       if (!this.#closed) this.#select(this.#place({ kind, name: EVERYDAY_OBJECTS[kind].name }));
     });
   }
@@ -358,7 +380,7 @@ export class TablePlay {
   duplicate(id: number): void {
     const t = this.#find(id);
     if (!t) return;
-    if (t.kind === "model") void this.addCopy(t.version, t.name);
+    if (t.kind === "model") void this.#copy(() => ({ version: t.version, title: t.name }));
     else if (t.kind === "object") this.#select(this.#place({ kind: "object", name: t.name }, t.data, t.own));
     else void this.addObject(t.kind);
   }
@@ -380,13 +402,15 @@ export class TablePlay {
   async startOver(): Promise<void> {
     for (const t of [...this.#things]) this.remove(t.id);
     this.#clearPush();
-    await this.addCopy();
+    await this.#untilFollowed();
+    // A version that was on its way has put itself down by now.
+    if (!this.#things.some((t) => t.version !== undefined && t.version === this.#current?.version)) await this.addCopy();
     try {
       this.#putLoose();
     } catch (e) {
       this.#fail(e); // one of them is too thin for the table; the others are down
     }
-    this.#lookAt(this.#things[0]);
+    this.#lookAt(this.#things.find((t) => t.version === this.#current?.version));
     this.stage.resetView();
   }
 
@@ -500,6 +524,7 @@ export class TablePlay {
   // -- Pointer ----------------------------------------------------------------
 
   #listen(canvas: HTMLCanvasElement): void {
+    clickLostPresses(canvas.ownerDocument, this.#listeners.signal);
     // Caught on its way down, before OrbitControls sees it on the canvas: that is in time to switch the camera off.
     const down = (e: PointerEvent) => {
       if (e.target !== canvas || e.button !== 0 || this.#hold?.pointer != null) return;
