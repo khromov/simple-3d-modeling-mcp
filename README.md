@@ -123,6 +123,8 @@ ECHO output:
 Interactive viewer: http://localhost:51386
 ```
 
+When the model is made of several solids that do not touch each other, the response says how many.
+
 ## Live Browser Viewer
 
 On the first render an interactive viewer opens in your browser (set `OPENSCAD_AUTO_OPEN_VIEWER=false` to only print its URL):

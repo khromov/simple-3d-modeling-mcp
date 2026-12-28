@@ -269,6 +269,28 @@ describe("show_with_model", () => {
     expect(app.viewer.state.latest!.objects).toBe(before);
   });
 
+  it("says when a render has several separate solids, which the table takes as one body", async () => {
+    const two = "cube(10); translate([20, 0, 0]) cube(10);";
+    const note = /This render has 2 separate solids that do not touch each other\. .*Try it tab they are one rigid body.*show_with_model/;
+    expect(textOf(await call("render", { code: two, width: 64, height: 64 }))).toMatch(note);
+    expect(textOf(await call("render_multiview", { code: two, width: 128, height: 128 }))).toMatch(note);
+    expect(textOf(await call("render_turntable", { code: two, frames: 4, width: 128, height: 128 }))).toMatch(note);
+    expect(textOf(await call("show_with_model", { code: two, objects: [], width: 64, height: 64 }))).toMatch(note);
+    // Touching parts, a cavity and a flat design are one.
+    for (const code of ["cube(10); translate([10, 0, 0]) cube(10);", "difference() { cube(10); translate([2, 2, 2]) cube(5); }", "square(10); translate([20, 0]) square(10);"]) {
+      expect(textOf(await call("render", { code, width: 64, height: 64 }))).not.toContain("separate solids");
+    }
+  });
+
+  it("says when an object is one body of several solids", async () => {
+    await call("render", { code: BOX, title: "Box", width: 64, height: 64 });
+    const code = "for (i = [0 : 2]) translate([i * 20, -30, 0]) cube(10);";
+    const loose = textOf(await call("show_with_model", { objects: [{ name: "Dice", code, moves_with_model: false }], width: 64, height: 64 }));
+    expect(loose).toContain("one body on the table: Dice (3 solids).");
+    const held = textOf(await call("show_with_model", { objects: [{ name: "Dice", code }], width: 64, height: 64 }));
+    expect(held).not.toContain("solids");
+  });
+
   it("does not record the model of a call that fails", async () => {
     const { version, objects } = app.viewer.state.latest!;
     const broken = await call("show_with_model", { code: "cube(33);", objects: [{ name: "Broken", code: "cube([1, 2" }] });

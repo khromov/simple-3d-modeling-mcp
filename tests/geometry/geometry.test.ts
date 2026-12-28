@@ -1,7 +1,8 @@
 import { inflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { hasExplicitColors, isDefaultColor, weldVertices } from "../../src/geometry/mesh.js";
+import { hasExplicitColors, isDefaultColor, weldVertices, type Mesh } from "../../src/geometry/mesh.js";
 import { isBinaryStl, parseOff, parseStl } from "../../src/geometry/parse.js";
+import { countSolids } from "../../src/geometry/solids.js";
 import { computeStats, formatStats } from "../../src/geometry/stats.js";
 import { write3mf, writeBinaryStl, writeObj, writeOff } from "../../src/geometry/writers.js";
 import { box, merge } from "../helpers/meshes.js";
@@ -101,6 +102,34 @@ describe("computeStats", () => {
     expect(isDefaultColor(249, 215, 44)).toBe(true);
     expect(isDefaultColor(157, 203, 81)).toBe(true); // difference() cut faces
     expect(isDefaultColor(255, 0, 0)).toBe(false);
+  });
+});
+
+describe("countSolids", () => {
+  const block = box([0, 0, 0], [10, 10, 10]);
+  /** Its faces look inwards, as those around a cavity do. */
+  const insideOut = (mesh: Mesh): Mesh => ({ ...mesh, indices: mesh.indices.slice().reverse() });
+
+  it("counts what does not touch", () => {
+    expect(countSolids(block)).toBe(1);
+    expect(countSolids(merge(block, box([20, 0, 0], [30, 10, 10]), box([0, 0, 11], [10, 10, 12])))).toBe(3);
+  });
+
+  it("does not count a cavity, but what lies loose in it", () => {
+    const hollow = merge(block, insideOut(box([2, 2, 2], [8, 8, 8])));
+    expect(countSolids(hollow)).toBe(1);
+    expect(countSolids(merge(hollow, box([4, 4, 4], [6, 6, 6])))).toBe(2);
+  });
+
+  it("takes parts that share a corner for one, also when it is listed twice", () => {
+    expect(countSolids(merge(block, box([10, 10, 10], [20, 20, 20])))).toBe(1);
+    expect(countSolids(parseStl(writeBinaryStl(block)))).toBe(1);
+    expect(countSolids(parseStl(writeBinaryStl(merge(block, box([20, 0, 0], [30, 10, 10])))))).toBe(2);
+  });
+
+  it("copes with faces that look the wrong way, and ignores crumbs", () => {
+    expect(countSolids(insideOut(merge(block, box([20, 0, 0], [30, 10, 10]))))).toBe(2);
+    expect(countSolids(merge(block, box([20, 0, 0], [20.05, 0.05, 0.05])))).toBe(1);
   });
 });
 

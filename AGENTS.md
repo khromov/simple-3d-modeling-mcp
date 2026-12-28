@@ -54,7 +54,7 @@ src/lab/                physics lab, shared by the table and the force test
   report.ts / picture.ts / colors.ts   verdict and text / PNG for the AI / colour scale (report and colors also run in the page)
 src/fea/                force test solver: 8-node bricks on a voxel grid, multigrid-preconditioned CG, in a worker thread
 src/physics/            table: Rapier world (world.ts, also runs in the page), collision shapes, free places (spots.ts), everyday objects, headless tests
-src/geometry/           Mesh type, OFF/STL parsers, stats, STL/OBJ/OFF/3MF writers, minimal zip
+src/geometry/           Mesh type, OFF/STL parsers, stats, number of separate solids, STL/OBJ/OFF/3MF writers, minimal zip
 src/rendering/          camera conventions, software rasteriser, previews (single/multiview/turntable), PNG/APNG codec, bitmap font
 src/viewer/             local HTTP + WebSocket viewer server (serves dist/viewer-ui, mesh/STL/3MF, slicer launch, version history); lab-routes.ts has the /lab/ endpoints
 viewer/                 the viewer page: Vite + Svelte 5 npm workspace, built into dist/viewer-ui (three.js bundled)

@@ -68,6 +68,11 @@ describe("MCP server", () => {
     expect(byName.render.inputSchema).not.toHaveProperty("additionalProperties");
     expect(init.capabilities).toMatchObject({ tools: {}, resources: {} });
     expect(init.instructions).toMatch(/OpenSCAD/);
+    // What a render is in the Try it tab, and what to use instead for separate things.
+    for (const about of [byName.render.description, byName.switch_viewer_tab.description, init.instructions]) {
+      expect(about).toMatch(/one render is one rigid body/i);
+      expect(about).toContain("show_with_model");
+    }
   });
 
   it("serves the cheatsheet as a markdown resource", async () => {

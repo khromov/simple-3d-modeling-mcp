@@ -212,6 +212,9 @@ function summary(model: Model, cached: boolean, extra: string[] = []): string {
   const parts = [formatStats(model.stats, { is2D: model.is2D }), `Geometry ${timing}.`];
   const log = formatLog({ errors: [], warnings: model.log.warnings, echo: model.log.echo });
   if (log) parts.push(log);
+  if (model.solids > 1) {
+    parts.push(`This render has ${model.solids} separate solids that do not touch each other. In the viewer's Try it tab they are one rigid body and move together. If they are meant to be separate things, such as a box and what goes into it, render only the main one and add the others with show_with_model.`);
+  }
   parts.push(...extra.filter(Boolean));
   return parts.join("\n\n");
 }
@@ -430,7 +433,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       name: "render",
       title: "Render preview",
       description:
-        "Render OpenSCAD code (or a .scad file) to a PNG preview. Returns the image plus the model's size, bounds, volume, echo() output and warnings. Also updates the live 3D viewer.",
+        "Render OpenSCAD code (or a .scad file) to a PNG preview. Returns the image plus the model's size, bounds, volume, echo() output and warnings. Also updates the live 3D viewer. One render is one rigid body in the viewer's Try it tab, even when its parts do not touch: for separate objects that the user can pick up one by one, such as a box, its lid and what goes into it, use show_with_model.",
       schema: z.object({
         ...sourceShape,
         view: z.string().optional().describe(`Camera: ${VIEW_HELP}. Default: iso.`),
@@ -722,6 +725,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
 
       const placed: PlacedObject[] = [];
       const given: boolean[] = [];
+      const clumps: string[] = [];
       for (const [entry, o] of args.objects.entries()) {
         const { src, outcome } = await loadModel(o, o.params);
         if (!outcome.ok) return failure(`"${o.name}" could not be built. ${UNCHANGED}`, outcome.log);
@@ -730,6 +734,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
         const color = o.color ?? OBJECT_COLORS[entry % OBJECT_COLORS.length];
         const mesh = placeMesh(outcome.model.mesh, position, rotation, color);
         given.push(o.position !== undefined || !loose(o));
+        if (loose(o) && outcome.model.solids > 1) clumps.push(`${o.name} (${outcome.model.solids} solids)`);
         placed.push({
           name: o.name.trim() || defaultTitle(src),
           key: `${outcome.model.key}@${JSON.stringify([position, rotation])}`,
@@ -762,6 +767,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const lines = built ? [summary(built.model, built.cached)] : [];
       lines.push(version.objects.length > 0 ? `Shown with ${version.title} (v${version.version}):\n${report}` : `Only ${version.title} (v${version.version}) is shown now.`);
       if (moved.length > 0) lines.push(`Beside the model because they have no position and something is in the way where they were drawn: ${moved.join(", ")}. Pass a position to put one in its place, for example a lid on its box.`);
+      if (clumps.length > 0) lines.push(`Made of solids that do not touch each other, but one body on the table: ${clumps.join(", ")}. Give each solid an entry of its own, or draw one and use count, to let the user pick them up one by one.`);
       if (viewerUrl) lines.push(`Interactive viewer: ${viewerUrl}`);
       return { content: [image(png), text(lines.join("\n\n"))] };
     }),
@@ -988,7 +994,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       name: "switch_viewer_tab",
       title: "Switch the viewer's tab",
       description:
-        "Switch the 3D viewer in the user's browser to another tab. No other tool does this, so use it when you want the user to see something there, e.g. the result of a stress_test. It changes what the user is looking at, so don't switch without a reason.",
+        "Switch the 3D viewer in the user's browser to another tab. No other tool does this, so use it when you want the user to see something there, e.g. the result of a stress_test. It changes what the user is looking at, so don't switch without a reason. In the Try it tab one render is one rigid body: to let the user handle several separate objects there, add them with show_with_model first.",
       schema: z.object({
         tab: z
           .enum(["model", "try_it", "stress"])
