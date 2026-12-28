@@ -124,6 +124,12 @@ describe("writers", () => {
     expect(model).toMatch(/<triangle [^>]*pid="1" p1="\d+"/);
   });
 
+  it("leaves characters out of the 3MF title that XML cannot hold", () => {
+    const model = unzip(write3mf(box([0, 0, 0], [1, 1, 1]), { title: "Lid\u0000 \u0007v2\tfinal\uffff" })).get("3D/3dmodel.model")!;
+    expect(model).toContain('<metadata name="Title">Lid v2\tfinal</metadata>');
+    expect(model).not.toMatch(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/);
+  });
+
   it("omits materials when there are no explicit colours", () => {
     const model = unzip(write3mf(box([0, 0, 0], [1, 1, 1]))).get("3D/3dmodel.model")!;
     expect(model).not.toContain("basematerials");

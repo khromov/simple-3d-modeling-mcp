@@ -149,6 +149,9 @@ export function write3mf(mesh: Mesh, opts: { title?: string } = {}): Uint8Array 
   ]);
 }
 
+/** Text for an XML 1.0 document, which cannot hold most control characters, not even escaped. */
 function escapeXml(s: string): string {
-  return s.replace(/[<>&"']/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[ch]!);
+  return s
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, "")
+    .replace(/[<>&"']/g, (ch) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[ch]!);
 }
