@@ -105,13 +105,13 @@ jobs:
         run: npm ci
 
       - name: Validate manifest
-        run: npx --yes @anthropic-ai/mcpb validate mcpb/manifest.json
+        run: npx --no -- mcpb validate mcpb/manifest.json
 
       - name: Build bundle
         run: npm run build:mcpb
 
       - name: Inspect bundle
-        run: npx --yes @anthropic-ai/mcpb info sketchpad-3d.mcpb
+        run: npx --no -- mcpb info sketchpad-3d.mcpb
 
       # Runs the server exactly as packed, with only its pruned production dependencies.
       - name: MCP stdio smoke test (bundled server)

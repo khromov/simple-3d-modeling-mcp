@@ -112,7 +112,7 @@ describe("MCP server", () => {
   it("hints at bundled libraries when an include is missing", async () => {
     const r = await call("render", { code: "include <MCAD/boxes.scad>\nroundedBox([10, 10, 10], 2, true);" });
     expect(r.isError).toBe(true);
-    expect(textOf(r)).toMatch(/Can't find include file 'MCAD\/boxes\.scad'[\s\S]*Hint: Relative paths only resolve when rendering with `file`\. Bundled libraries: BOSL2/);
+    expect(textOf(r)).toMatch(/Can't find include file 'MCAD\/boxes\.scad'[\s\S]*Hint: Relative paths only resolve when rendering with `file`, from the folder of the file that uses them\. Bundled libraries: BOSL2/);
   });
 
   it("reports bad parameter names as input errors", async () => {
@@ -231,6 +231,14 @@ describe("MCP server", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("validates code with data files whose names it puts together", async () => {
+    const file = join(outDir, "config.scad");
+    writeFileSync(join(outDir, "config1.json"), '{"size": 30}');
+    writeFileSync(file, 'c = import(str("config", 1, ".json")); assert(c.size == 30); cube(c.size);');
+    expect(textOf(await call("validate", { file }))).toBe("Code is valid — no errors.");
+    expect(textOf(await call("render", { file, width: 64, height: 64 }))).toContain("Size: 30 × 30 × 30 mm");
   });
 
   it("infers the format from the path and rejects mismatches", async () => {

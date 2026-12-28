@@ -42,7 +42,12 @@ function endsInString(text: string): boolean {
   return inString;
 }
 
-export function parseLog(lines: string[]): EngineLog {
+/**
+ * `succeeded`: OpenSCAD exited with 0 and wrote its output. A line that merely mentions an error is a
+ * warning then, e.g. "CGAL error: assertion violation!" before minkowski() falls back to a slower method.
+ * "ERROR:" lines stay errors all the same: a failed assert() exits with 0 and writes the geometry before it.
+ */
+export function parseLog(lines: string[], succeeded = false): EngineLog {
   const log: EngineLog = { errors: [], warnings: [], echo: [] };
   // OpenSCAD prints a newline inside an echoed string as a real line break, so
   // the rest of the string arrives as the following lines.
@@ -63,14 +68,14 @@ export function parseLog(lines: string[]): EngineLog {
       echoOpen = endsInString(text);
     } else if (NOISE.some((re) => re.test(line))) {
       continue;
-    } else if (/^(ERROR|TRACE):/.test(line) || /parser error/i.test(line)) {
+    } else if (/^(([A-Z]+-)?ERROR|TRACE):/.test(line) || /parser error/i.test(line)) {
       log.errors.push(line);
     } else if (/^(WARNING|DEPRECATED):/.test(line)) {
       log.warnings.push(line);
     } else if (FATAL.some((re) => re.test(line))) {
       log.errors.push(line);
     } else if (/\berror\b/i.test(line)) {
-      log.errors.push(line);
+      (succeeded ? log.warnings : log.errors).push(line);
     } else if (/\bwarning\b/i.test(line)) {
       log.warnings.push(line);
     }

@@ -3,7 +3,6 @@
  * cache, the preview renderer and the browser viewer.
  */
 
-import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { platform } from "node:os";
@@ -15,7 +14,7 @@ import { z } from "zod";
 import { OPENSCAD_CHEATSHEET, SERVER_INSTRUCTIONS } from "./cheatsheet.js";
 import { formatLog } from "./engine/output.js";
 import { paramAssignments } from "./engine/params.js";
-import { expandHome, prepareSource, resolveScadPath } from "./engine/source.js";
+import { evaluateSource, expandHome, missingFile, prepareSource, resolveScadPath } from "./engine/source.js";
 import type { Engine, EngineLog, Params, PreparedSource } from "./engine/types.js";
 import { UserError } from "./errors.js";
 import { DEFAULT_FACE_COLOR, isDefaultColor, mergeMeshes, type Mesh } from "./geometry/mesh.js";
@@ -27,6 +26,7 @@ import { renderStressPng } from "./lab/picture.js";
 import { describePrint, describeResult, describeSetup, materialTable } from "./lab/report.js";
 import { changePrint, loadSchema, printSchema, supportSchema } from "./lab/setup.js";
 import type { StressSetup, Vec3 } from "./lab/types.js";
+import { launch } from "./launch.js";
 import { ModelService, type Model } from "./model-service.js";
 import { bundledLibraries, bundledLibraryVersion, PACKAGE_NAME, PACKAGE_VERSION } from "./paths.js";
 import { PhysicsService } from "./physics/physics-service.js";
@@ -67,7 +67,7 @@ export function openInBrowser(url: string): void {
   const os = platform();
   const [cmd, args] =
     os === "darwin" ? ["open", [url]] : os === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
-  execFile(cmd as string, args as string[], () => {
+  launch(cmd as string, args as string[]).catch(() => {
     // Opening a browser is best-effort (e.g. headless machines).
   });
 }
@@ -171,8 +171,8 @@ function hintsFor(log: EngineLog): string[] {
     hints.push("The model produced no geometry — e.g. difference() removed everything, every object is disabled with *, or a module is defined but never called.");
   }
   if (/parser error/i.test(all)) hints.push("Check for a missing semicolon, bracket or comma at or just before that line.");
-  if (/can't (open|find) (include|library|import)|can't open file/i.test(all)) {
-    hints.push(`Relative paths only resolve when rendering with \`file\`. Bundled libraries: ${bundledLibraries().join(", ") || "none"} (e.g. include <BOSL2/std.scad>).`);
+  if (/can't (open|find) (include|library)/i.test(all) || [...log.errors, ...log.warnings].some(missingFile)) {
+    hints.push(`Relative paths only resolve when rendering with \`file\`, from the folder of the file that uses them. Bundled libraries: ${bundledLibraries().join(", ") || "none"} (e.g. include <BOSL2/std.scad>).`);
   }
   if (/timed out/i.test(all)) hints.push("Simplify the model or lower $fn; minkowski() and high $fn are common culprits.");
   return hints;
@@ -271,8 +271,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
     };
 
   async function loadModel(args: { code?: string; file?: string }, params?: Params) {
-    const src = prepareSource(args);
-    const outcome = await models.getModel(src, params);
+    const { src, result: outcome } = await evaluateSource(args, (s) => models.getModel(s, params), (o) => (o.ok ? o.model.log : o.log));
     return { src, outcome };
   }
 
@@ -321,24 +320,24 @@ export function createServer(opts: CreateServerOptions): AppServer {
     }
   }
 
-  /** One line per object, with a fresh fit check when this version has not had one. */
+  /**
+   * One line per object, with a fresh fit check when this version has not had one. The checks run one after
+   * another: two worker threads inside WebAssembly at once can crash Node 26, see handle().
+   */
   async function describeObjects(version: ModelVersion): Promise<string> {
-    const lines = await Promise.all(
-      version.objects.map(async (o) => {
-        [o.overlap, o.tableProblem] = await Promise.all([
-          o.overlap === undefined ? overlapVolume(engine, version.mesh, o.mesh) : o.overlap,
-          o.tableProblem === undefined ? findTableProblem(o, version) : o.tableProblem,
-        ]);
-        const fit =
-          o.overlap === null ? "could not check whether it fits (is its shape closed?)"
-          : collides(o.overlap, version.mesh, o.mesh) ? `DOES NOT FIT: cuts ${o.overlap >= 1000 ? `${(o.overlap / 1000).toFixed(2)} cm³` : `${o.overlap.toFixed(1)} mm³`} into the model`
-          : "fits: does not cut into the model";
-        const table = o.tableProblem ? ` · CANNOT GO ON THE VIEWER'S TABLE: "${o.tableProblem}" The user gets this error in the Try it tab. Simplify the object, without details thinner than 0.1 mm.` : "";
-        const { min, max } = computeStats(o.mesh);
-        const range = ["X", "Y", "Z"].map((axis, k) => `${axis} ${fmtMm(min[k])} … ${fmtMm(max[k])}`).join(" · ");
-        return `- ${o.name}: ${range} · ${(massOf(o, viewer.lab.setup(version.version).print).mass * 1000).toFixed(0)} g · ${o.held ? "moves with the model" : "loose"} · ${fit}${table}`;
-      }),
-    );
+    const lines: string[] = [];
+    for (const o of version.objects) {
+      if (o.overlap === undefined) o.overlap = await overlapVolume(engine, version.mesh, o.mesh);
+      if (o.tableProblem === undefined) o.tableProblem = await findTableProblem(o, version);
+      const fit =
+        o.overlap === null ? "could not check whether it fits (is its shape closed?)"
+        : collides(o.overlap, version.mesh, o.mesh) ? `DOES NOT FIT: cuts ${o.overlap >= 1000 ? `${(o.overlap / 1000).toFixed(2)} cm³` : `${o.overlap.toFixed(1)} mm³`} into the model`
+        : "fits: does not cut into the model";
+      const table = o.tableProblem ? ` · CANNOT GO ON THE VIEWER'S TABLE: "${o.tableProblem}" The user gets this error in the Try it tab. Simplify the object, without details thinner than 0.1 mm.` : "";
+      const { min, max } = computeStats(o.mesh);
+      const range = ["X", "Y", "Z"].map((axis, k) => `${axis} ${fmtMm(min[k])} … ${fmtMm(max[k])}`).join(" · ");
+      lines.push(`- ${o.name}: ${range} · ${(massOf(o, viewer.lab.setup(version.version).print).mass * 1000).toFixed(0)} g · ${o.held ? "moves with the model" : "loose"} · ${fit}${table}`);
+    }
     return lines.join("\n");
   }
 
@@ -529,7 +528,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       let model: Model | undefined;
       let log: EngineLog;
       if ((MESH_FORMATS as readonly string[]).includes(format)) {
-        const outcome = await models.getModel(src, args.params);
+        const { outcome } = await loadModel(args, args.params);
         if (!outcome.ok) return failure("Export failed.", outcome.log);
         model = outcome.model;
         if (model.is2D) {
@@ -545,7 +544,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
         if (!engine.capabilities.exportFormats.includes(format)) {
           throw new UserError(`The ${engine.name} engine cannot export ${format}. Supported: ${[...new Set([...MESH_FORMATS, ...engine.capabilities.exportFormats])].join(", ")}`);
         }
-        const r = await engine.exportFormat(src, format, args.params);
+        const { result: r } = await evaluateSource(args, (s) => engine.exportFormat(s, format, args.params), (e) => e.log);
         if (!r.ok || !r.bytes) return failure("Export failed.", r.log);
         bytes = r.bytes;
         log = r.log;
@@ -819,8 +818,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     handle(async (args) => {
-      const src = prepareSource(args);
-      const r = await engine.validate(src, args.params);
+      const { result: r } = await evaluateSource(args, (s) => engine.validate(s, args.params), (v) => v.log);
       if (!r.ok) return failure("Validation found errors.", r.log);
       const detail = formatLog(r.log);
       return { content: [text(`Code is valid — no errors.${detail ? `\n\n${detail}` : ""}`)] };

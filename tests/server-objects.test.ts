@@ -3,8 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryTransport, type Session } from "@tmcp/transport-in-memory";
 import type { CallToolResult } from "tmcp";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WasmEngine } from "../src/engine/wasm-engine.js";
+import { PhysicsService } from "../src/physics/physics-service.js";
 import { decodePng } from "../src/rendering/png.js";
 import { createServer, type AppServer } from "../src/server.js";
 
@@ -14,6 +15,7 @@ const imageOf = (r: Result) => Buffer.from(((r.content ?? []).find((c) => c.type
 
 describe("show_with_model", () => {
   const outDir = mkdtempSync(join(tmpdir(), "s3d-objects-"));
+  const engine = new WasmEngine();
   let app: AppServer;
   let transport: InMemoryTransport;
   let session: Session;
@@ -25,7 +27,7 @@ describe("show_with_model", () => {
   };
 
   beforeAll(async () => {
-    app = createServer({ engine: new WasmEngine(), outputDir: outDir, openUrl: () => {} });
+    app = createServer({ engine, outputDir: outDir, openUrl: () => {} });
     transport = new InMemoryTransport(app.server);
     session = transport.session();
     await session.initialize("2025-06-18", {}, { name: "test", version: "0" });
@@ -46,6 +48,41 @@ describe("show_with_model", () => {
     const r = await call("show_with_model", { objects: [phone(71)] });
     expect(r.isError).toBe(true);
     expect(textOf(r)).toMatch(/no model yet/);
+  });
+
+  it("checks several objects one at a time", async () => {
+    // Two worker threads inside WebAssembly at once can crash Node 26.
+    let running = 0, most = 0, jobs = 0;
+    const counted = <A extends unknown[], R>(run: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+      jobs++;
+      most = Math.max(most, ++running);
+      try {
+        return await run(...args);
+      } finally {
+        running--;
+      }
+    };
+    const evaluate = engine.run.bind(engine), place = PhysicsService.prototype.run;
+    const spies = [
+      vi.spyOn(engine, "run").mockImplementation(counted(evaluate)),
+      vi.spyOn(PhysicsService.prototype, "run").mockImplementation(function (this: PhysicsService, ...args) {
+        return counted(place.bind(this))(...args);
+      }),
+    ];
+    try {
+      await call("render", { code: "cube(20);", width: 64, height: 64 });
+      jobs = 0;
+      const objects = [1, 2, 3].map((i) => ({ name: `Ball ${i}`, code: `sphere(${i + 4});`, position: [i * 5, 0, 0] }));
+      const r = await call("show_with_model", { objects, width: 64, height: 64 });
+      expect(textOf(r).match(/DOES NOT FIT/g)).toHaveLength(3);
+      expect(jobs).toBe(9); // each is built, compared with the model and put on the table
+      await call("render", { code: "cube(21);", width: 64, height: 64 });
+      expect(jobs).toBe(13); // the new model, and each compared with it
+      expect(most).toBe(1);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    await call("show_with_model", { objects: [] });
   });
 
   it("shows a phone in its case and says that it fits", async () => {

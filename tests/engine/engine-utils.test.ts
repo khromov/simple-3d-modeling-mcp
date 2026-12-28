@@ -1,12 +1,12 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { UserError } from "../../src/errors.js";
 import { formatLog, parseLog, rewritePaths } from "../../src/engine/output.js";
 import { paramArgs, stableParams } from "../../src/engine/params.js";
 import { collectDependencies, prepareSource, resolveScadPath } from "../../src/engine/source.js";
-import { toVfsPath } from "../../src/engine/wasm-engine.js";
+import { toVfsPath } from "../../src/engine/vfs.js";
 
 describe("parseLog", () => {
   it("classifies errors, warnings, echo and drops noise", () => {
@@ -53,6 +53,15 @@ describe("parseLog", () => {
   it("treats parser errors and the 2D/3D mismatch as errors", () => {
     const log = parseLog(["ERROR: Parser error: syntax error in file x.scad, line 1", "Current top level object is not a 3D object."]);
     expect(log.errors).toHaveLength(2);
+  });
+
+  it("takes a mention of an error for a warning when OpenSCAD finished, but never an ERROR: line", () => {
+    // What a minkowski() prints whose fast path fails.
+    const lines = ["CGAL error: assertion violation!", "WARNING: [manifold] Minkowski failed with error, falling back to Nef operation: CGAL ERROR: assertion violation!"];
+    expect(parseLog(lines, true)).toEqual({ errors: [], warnings: lines, echo: [] });
+    expect(parseLog(lines).errors).toEqual([lines[0]]);
+    // A failed assert() exits with 0 and writes what came before it.
+    for (const line of ["ERROR: Assertion 'false' failed", "EXPORT-ERROR: Can't write", "Current top level object is empty."]) expect(parseLog([line], true).errors).toEqual([line]);
   });
 
   it("drops the line that only repeats a parser error, with and without the ERROR prefix", () => {
@@ -125,6 +134,29 @@ describe("prepareSource", () => {
     const before = src.hash;
     writeFileSync(join(dir, "parts", "sub", "b.scad"), "module b() cube(2);\n");
     expect(prepareSource({ file: join(dir, "main.scad") }).hash).not.toBe(before);
+  });
+
+  it("finds files that a call names after other arguments, next to the calling file or else the main one", () => {
+    mkdirSync(join(dir, "names", "lib"), { recursive: true });
+    for (const name of ["a.stl", "b.stl", "c.stl", "lib/b.stl"]) writeFileSync(join(dir, "names", name), name);
+    writeFileSync(join(dir, "names", "lib", "lib.scad"), 'module b() import("b.stl");\nmodule c() import(convexity = 2, file = "c.stl");\n');
+    const main = join(dir, "names", "main.scad");
+    writeFileSync(main, 'use <lib/lib.scad>\nimport(convexity = 3, file = "a.stl");\n');
+    const found = (missing?: string[]) => prepareSource({ file: main }, missing).deps.map((d) => d.mount.slice(posix.dirname(toVfsPath(main)).length + 1)).sort();
+    expect(found()).toEqual(["a.stl", "c.stl", "lib/b.stl", "lib/lib.scad"]);
+    // Where OpenSCAD looked for a name that only it knows: found there, or else next to the main file.
+    const at = (name: string) => toVfsPath(join(dir, "names", name));
+    expect(found([at("b.stl"), at("no.stl")])).toEqual(["a.stl", "b.stl", "c.stl", "lib/b.stl", "lib/lib.scad"]);
+    expect(found([at("lib/a.stl")])).toEqual(found());
+  });
+
+  it("leaves files alone that the code only mentions", () => {
+    writeFileSync(join(dir, "big.stl"), "");
+    truncateSync(join(dir, "big.stl"), 65 * 1024 * 1024);
+    writeFileSync(join(dir, "mentions.scad"), '// fits around "big.stl"\necho("big.stl");\nf = "big.stl";\ncube(1);\n');
+    expect(prepareSource({ file: join(dir, "mentions.scad") }).deps).toEqual([]);
+    writeFileSync(join(dir, "mentions.scad"), 'import("big.stl");\n');
+    expect(() => prepareSource({ file: join(dir, "mentions.scad") })).toThrow(/too large/);
   });
 
   it("only resolves absolute references for inline code", () => {

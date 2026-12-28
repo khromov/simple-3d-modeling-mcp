@@ -10,7 +10,6 @@
  * into dist/viewer-ui with three.js bundled in, so it needs no CDN.
  */
 
-import { execFile } from "node:child_process";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { platform, tmpdir } from "node:os";
@@ -20,6 +19,7 @@ import { StressService } from "../fea/stress-service.js";
 import { isDefaultColor } from "../geometry/mesh.js";
 import { Lab } from "../lab/lab.js";
 import { massOf, type PlacedObject } from "../lab/objects.js";
+import { launch } from "../launch.js";
 import { VIEWER_UI_DIR } from "../paths.js";
 import { write3mf, writeBinaryStl } from "../geometry/writers.js";
 import { handleLab } from "./lab-routes.js";
@@ -314,10 +314,9 @@ export class ViewerServer {
       }
       await mkdir(dir, { recursive: true });
       await writeFile(filePath, modelFile(model, fmt));
-      execFile(command.cmd, command.args, (err) => {
-        res.writeHead(err ? 500 : 200);
-        res.end(err ? "Failed to open slicer" : "OK");
-      });
+      const opened = await launch(command.cmd, command.args).then(() => true, () => false);
+      res.writeHead(opened ? 200 : 500);
+      res.end(opened ? "OK" : "Failed to open slicer");
       return;
     }
 
