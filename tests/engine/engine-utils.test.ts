@@ -6,7 +6,8 @@ import { UserError } from "../../src/errors.js";
 import { formatLog, parseLog, rewritePaths } from "../../src/engine/output.js";
 import { paramArgs, stableParams } from "../../src/engine/params.js";
 import { collectDependencies, prepareSource, resolveScadPath } from "../../src/engine/source.js";
-import { toVfsPath } from "../../src/engine/wasm-engine.js";
+import type { Params } from "../../src/engine/types.js";
+import { toVfsPath } from "../../src/engine/vfs.js";
 
 describe("parseLog", () => {
   it("classifies errors, warnings, echo and drops noise", () => {
@@ -55,7 +56,6 @@ describe("parseLog", () => {
     expect(log.errors).toHaveLength(2);
   });
 
-  it("drops the line that only repeats a parser error, with and without the ERROR prefix", () => {
   it("takes a mention of an error for a warning when OpenSCAD finished, but never an ERROR: line", () => {
     // What a minkowski() prints whose fast path fails.
     const lines = ["CGAL error: assertion violation!", "WARNING: [manifold] Minkowski failed with error, falling back to Nef operation: CGAL ERROR: assertion violation!"];
@@ -65,6 +65,7 @@ describe("parseLog", () => {
     for (const line of ["ERROR: Assertion 'false' failed", "EXPORT-ERROR: Can't write", "Current top level object is empty."]) expect(parseLog([line], true).errors).toEqual([line]);
   });
 
+  it("drops the line that only repeats a parser error, with and without the ERROR prefix", () => {
     const parser = "ERROR: Parser error: syntax error in file input.scad, line 1";
     for (const repeat of ["ERROR: Can't parse file 'input.scad'!", "Can't parse file 'input.scad'!"]) {
       expect(parseLog([parser, repeat]).errors).toEqual([parser]);
@@ -134,6 +135,29 @@ describe("prepareSource", () => {
     const before = src.hash;
     writeFileSync(join(dir, "parts", "sub", "b.scad"), "module b() cube(2);\n");
     expect(prepareSource({ file: join(dir, "main.scad") }).hash).not.toBe(before);
+  });
+
+  it("finds the files to import wherever the code names them", () => {
+    mkdirSync(join(dir, "names", "lib"), { recursive: true });
+    for (const name of ["a.stl", "b.off", "c.3mf", "d.stl", "e.stl", "f.svg", "notes.md"]) writeFileSync(join(dir, "names", name), name);
+    writeFileSync(join(dir, "names", "lib", "lib.scad"), "module part(f) import(f);\n");
+    writeFileSync(join(dir, "names", "lib", "e.stl"), "next to the module");
+    const main = join(dir, "names", "main.scad");
+    writeFileSync(main, `use <lib/lib.scad>
+import(convexity = 3, file = "a.stl"); // a 6" part
+v = "b.off"; import(v);
+for (f = ["c.3mf", "missing.stl"]) import(f);
+part("e.stl");
+echo("notes.md");
+`);
+    const mounts = (params?: Params) => prepareSource({ file: main }, params).deps.map((d) => d.path.slice(join(dir, "names").length + 1).replaceAll("\\", "/")).sort();
+    // e.stl twice: import() prefers the one next to the module that calls it.
+    expect(mounts()).toEqual(["a.stl", "b.off", "c.3mf", "e.stl", "lib/e.stl", "lib/lib.scad"]);
+    expect(mounts({ v: "d.stl", list: [["f.svg"]], label: "notes.md" })).toEqual(["a.stl", "b.off", "c.3mf", "d.stl", "e.stl", "f.svg", "lib/e.stl", "lib/lib.scad"]);
+  });
+
+  it("survives very long strings", () => {
+    expect(collectDependencies(`x = "${"a".repeat(7_000_000)}"; y = "no.stl";`, join(dir, "main.scad"))).toEqual([]);
   });
 
   it("only resolves absolute references for inline code", () => {

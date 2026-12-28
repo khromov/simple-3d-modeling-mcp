@@ -40,7 +40,8 @@ src/engine/
   base-engine.ts        shared computeMesh (OFF/STL, 2D fallback) / exportFormat / validate on top of run()
   wasm-engine.ts        worker pool with per-job timeouts; mounts fonts/BOSL2/user files into MEMFS
   wasm-worker.ts        runs one OpenSCAD WASM instance per job; compiles openscad.wasm once per worker (see constraints below)
-  source.ts             code/file input → PreparedSource; collects include/use/import dependencies
+  source.ts             code/file input → PreparedSource; collects include/use/import dependencies, and evaluates again with files only OpenSCAD could name
+  vfs.ts                where host files are in OpenSCAD's virtual filesystem
   output.ts             classifies OpenSCAD output into errors / warnings / echo
   params.ts             `-D name=value` formatting and validation
 src/lab/                physics lab, shared by the table and the force test
@@ -83,6 +84,7 @@ Request flow: a tool handler calls `prepareSource({ code | file })`, then `Model
 - **ESM + Node16 resolution**: relative imports in TypeScript use `.js` extensions. Keep `strict` type-checking clean; tests are type-checked too.
 - **`src/engine/wasm-worker.ts` must not import project modules** and must use only erasable TypeScript syntax (no enums, parameter properties, namespaces). Under tests it runs directly from `.ts` via Node's type stripping, so relative `.js` imports would fail.
 - **One OpenSCAD WASM instance per job.** Emscripten's `callMain` can only run once per instance. Jobs run off the main thread; never call OpenSCAD synchronously on the main thread.
+- **Host files are mounted where OpenSCAD looks for them** (`collectDependencies` in `engine/source.ts`). It runs as on Linux, so `C:/x.stl` and `~/x.stl` are relative paths to it: imports are mounted at that odd path, and `mountedCode()` points include/use at the real one, because an included file has relative paths of its own. Names that the code puts together (`str("part", i, ".stl")`) are only known from OpenSCAD's "can't open" messages, so evaluate models through `evaluateSource()`. It says nothing about a missing `.off`.
 - **Camera math follows OpenSCAD.** The model-to-eye transform is `Rx(-rx)·Ry(-ry)·Rz(-rz)`, with Z up and the camera looking down -Z. The golden tests in `tests/rendering/` lock this down; if they fail, the renderer is wrong, not the test.
 - **Colours**: OpenSCAD paints uncoloured faces `#F9D72C` and difference() cut faces `#9DCB51`. `isDefaultColor()` treats both as "no colour"; previews, stats, 3MF and the viewer depend on it.
 - **Errors reach the model verbatim.** Classify OpenSCAD output in `engine/output.ts`. Throw `UserError` for bad tool input. Handlers are wrapped in `handle()` so failures (and oversized payloads) become `isError` results, never protocol errors. Add hints in `hintsFor()` (`server.ts`) rather than rewording OpenSCAD's messages.

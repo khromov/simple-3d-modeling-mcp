@@ -7,6 +7,8 @@ export type Params = Record<string, ParamValue>;
 export interface SourceFile {
   /** Absolute host path. */
   path: string;
+  /** Where OpenSCAD looks for it in the virtual filesystem. */
+  mount: string;
   data: Uint8Array;
 }
 

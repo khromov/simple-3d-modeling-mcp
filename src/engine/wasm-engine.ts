@@ -7,7 +7,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { join, posix, win32 } from "node:path";
+import { join, posix } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { setFlagsFromString } from "node:v8";
 import { Worker } from "node:worker_threads";
@@ -15,10 +15,10 @@ import { FONTS_DIR, LIBRARIES_DIR, OPENSCAD_WASM_DIR, bundledLibraries, bundledL
 import { BaseEngine, timeoutMessage } from "./base-engine.js";
 import { parseLog, rewritePaths } from "./output.js";
 import { paramArgs } from "./params.js";
+import { mountedCode } from "./source.js";
 import type { EngineCapabilities, RunJob, RunResult } from "./types.js";
+import { MAIN_VFS_PATH, toVfsPath } from "./vfs.js";
 import type { WorkerInit, WorkerJob, WorkerReply } from "./wasm-worker.js";
-
-const MAIN_VFS_PATH = "/work/input.scad";
 
 // Node 24 (V8 13.6) can crash when it cleans up compiled WebAssembly code while a worker starts an OpenSCAD
 // instance: two threads free the same import wrapper. Turn that cleanup off there, for the whole process.
@@ -27,15 +27,6 @@ if (process.versions.v8.startsWith("13.6.")) setFlagsFromString("--no-wasm-code-
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-
-/** Maps a host path to a path inside the WASM filesystem (POSIX). */
-export function toVfsPath(hostPath: string, platform: NodeJS.Platform = process.platform): string {
-  if (platform !== "win32") return hostPath;
-  const parsed = win32.parse(hostPath);
-  const drive = parsed.root.replace(/[:\\/]/g, "") || "root";
-  const rest = hostPath.slice(parsed.root.length).split("\\").join("/");
-  return `/${drive}/${rest}`;
-}
 
 class TimeoutError extends Error {}
 
@@ -189,11 +180,17 @@ export class WasmEngine extends BaseEngine {
     const workDir = posix.dirname(mainPath);
     const outputPath = `/out/result.${job.outputExt}`;
 
-    const files: WorkerJob["files"] = [{ path: mainPath, data: encoder.encode(src.code) }];
+    const files: WorkerJob["files"] = [{ path: mainPath, data: encoder.encode(mountedCode(src.code, src.path, src.deps)) }];
     let corpus = src.code;
     for (const dep of src.deps) {
-      files.push({ path: toVfsPath(dep.path), data: dep.data });
-      if (dep.path.toLowerCase().endsWith(".scad")) corpus += "\n" + decoder.decode(dep.data);
+      let data = dep.data;
+      if (dep.path.toLowerCase().endsWith(".scad")) {
+        const code = decoder.decode(data);
+        corpus += "\n" + code;
+        const mounted = mountedCode(code, dep.path, src.deps);
+        if (mounted !== code) data = encoder.encode(mounted);
+      }
+      files.push({ path: dep.mount, data });
     }
     for (const extra of [...(src.files ?? []), ...(job.extraFiles ?? [])]) files.push({ path: posix.join(workDir, extra.name), data: extra.data });
 

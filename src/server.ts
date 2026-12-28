@@ -14,7 +14,7 @@ import { z } from "zod";
 import { OPENSCAD_CHEATSHEET, SERVER_INSTRUCTIONS } from "./cheatsheet.js";
 import { formatLog } from "./engine/output.js";
 import { paramAssignments } from "./engine/params.js";
-import { expandHome, prepareSource, resolveScadPath } from "./engine/source.js";
+import { evaluateSource, expandHome, prepareSource, resolveScadPath } from "./engine/source.js";
 import type { Engine, EngineLog, Params, PreparedSource } from "./engine/types.js";
 import { UserError } from "./errors.js";
 import { DEFAULT_FACE_COLOR, isDefaultColor, mergeMeshes, type Mesh } from "./geometry/mesh.js";
@@ -171,8 +171,8 @@ function hintsFor(log: EngineLog): string[] {
     hints.push("The model produced no geometry — e.g. difference() removed everything, every object is disabled with *, or a module is defined but never called.");
   }
   if (/parser error/i.test(all)) hints.push("Check for a missing semicolon, bracket or comma at or just before that line.");
-  if (/can't (open|find) (include|library|import)|can't open file/i.test(all)) {
-    hints.push(`Relative paths only resolve when rendering with \`file\`. Bundled libraries: ${bundledLibraries().join(", ") || "none"} (e.g. include <BOSL2/std.scad>).`);
+  if (/can't (open|find) (include|library|import)|can't open (dxf )?file|could not read file|couldn't be opened/i.test(all)) {
+    hints.push(`Relative paths only resolve when rendering with \`file\`, from the folder of the file that uses them. Bundled libraries: ${bundledLibraries().join(", ") || "none"} (e.g. include <BOSL2/std.scad>).`);
   }
   if (/timed out/i.test(all)) hints.push("Simplify the model or lower $fn; minkowski() and high $fn are common culprits.");
   return hints;
@@ -271,8 +271,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
     };
 
   async function loadModel(args: { code?: string; file?: string }, params?: Params) {
-    const src = prepareSource(args);
-    const outcome = await models.getModel(src, params);
+    const { src, result: outcome } = await evaluateSource(args, params, (s) => models.getModel(s, params), (o) => (o.ok ? o.model.log : o.log));
     return { src, outcome };
   }
 
@@ -529,7 +528,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       let model: Model | undefined;
       let log: EngineLog;
       if ((MESH_FORMATS as readonly string[]).includes(format)) {
-        const outcome = await models.getModel(src, args.params);
+        const { outcome } = await loadModel(args, args.params);
         if (!outcome.ok) return failure("Export failed.", outcome.log);
         model = outcome.model;
         if (model.is2D) {
@@ -545,7 +544,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
         if (!engine.capabilities.exportFormats.includes(format)) {
           throw new UserError(`The ${engine.name} engine cannot export ${format}. Supported: ${[...new Set([...MESH_FORMATS, ...engine.capabilities.exportFormats])].join(", ")}`);
         }
-        const r = await engine.exportFormat(src, format, args.params);
+        const { result: r } = await evaluateSource(args, args.params, (s) => engine.exportFormat(s, format, args.params), (e) => e.log);
         if (!r.ok || !r.bytes) return failure("Export failed.", r.log);
         bytes = r.bytes;
         log = r.log;
@@ -819,7 +818,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     handle(async (args) => {
-      const src = prepareSource(args);
+      const src = prepareSource(args, args.params);
       const r = await engine.validate(src, args.params);
       if (!r.ok) return failure("Validation found errors.", r.log);
       const detail = formatLog(r.log);

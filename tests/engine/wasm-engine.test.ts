@@ -1,8 +1,9 @@
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { prepareSource } from "../../src/engine/source.js";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { evaluateSource, prepareSource, type SourceInput } from "../../src/engine/source.js";
+import type { Params } from "../../src/engine/types.js";
 import { WasmEngine } from "../../src/engine/wasm-engine.js";
 import { computeStats } from "../../src/geometry/stats.js";
 
@@ -100,7 +101,6 @@ describe("WasmEngine", () => {
     expect(computeStats(r.mesh!).size).toEqual([7, 7, 7]);
   });
 
-  it("exports formats OpenSCAD writes directly", async () => {
   it("keeps a good mesh when OpenSCAD reports an error it recovered from", async () => {
     // In these, minkowski()'s fast path fails in OpenSCAD 2026.12.22. Which shapes do changes with the build.
     for (const [shape, fn] of [["cube([30, 20, 5])", 15], ["cylinder(r = 10, h = 5, $fn = 14)", 14], ["cylinder(r1 = 6, r2 = 3, h = 5, $fn = 10)", 10]]) {
@@ -110,6 +110,49 @@ describe("WasmEngine", () => {
     }
   });
 
+  it("finds files by their full path, from the home folder, and by names the code puts together", async () => {
+    const home = join(dir, "home");
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("USERPROFILE", home); // Windows
+    try {
+      mkdirSync(join(home, "lib"), { recursive: true });
+      const stl = await engine.exportFormat(src("cube(7);"), "stl");
+      for (const name of ["m.stl", "part1.stl", "lib/part2.stl"]) writeFileSync(join(home, name), stl.bytes!);
+      const off = await engine.exportFormat(src("cube(7);"), "off");
+      writeFileSync(join(home, "m.off"), off.bytes!);
+      writeFileSync(join(home, "lib", "size.scad"), "s = 7;\n");
+      writeFileSync(join(home, "lib", "cube.scad"), "include <size.scad>\nmodule part() cube(s);\nmodule load(i) import(str(\"part\", i, \".stl\"));\n");
+      writeFileSync(join(home, "main.scad"), "");
+      const size = async (input: SourceInput, params?: Params) => {
+        const { result } = await evaluateSource(input, params, (s) => engine.computeMesh(s, params), (r) => r.log);
+        return { size: result.mesh && computeStats(result.mesh).size, log: [...result.log.errors, ...result.log.warnings] };
+      };
+      const found = { size: [7, 7, 7], log: [] };
+      const slashes = home.replaceAll("\\", "/"); // C:/… on Windows
+      expect(await size({ code: `import("${slashes}/m.stl");` })).toEqual(found);
+      expect(await size({ code: `import(${JSON.stringify(join(home, "m.stl"))});` })).toEqual(found); // C:\\… on Windows
+      expect(await size({ code: `f = "${slashes}/m.off"; import(f);` })).toEqual(found);
+      expect(await size({ code: `i = 1; import(str("${slashes}/part", i, ".stl"));` })).toEqual(found);
+      expect(await size({ code: 'import("~/m.stl");' })).toEqual(found);
+      expect(await size({ code: 'import(str("~/part", 1, ".stl"));' })).toEqual(found);
+      for (const lib of [`${slashes}/lib/cube.scad`, join(home, "lib", "cube.scad"), "~/lib/cube.scad"]) {
+        expect(await size({ code: `use <${lib}>\npart();` })).toEqual(found);
+        expect(await size({ code: `use <${lib}>\nload(2);` })).toEqual(found);
+      }
+      const file = join(home, "main.scad");
+      writeFileSync(file, 'i = 0; import(i == 0 ? "missing.stl" : str("part", i, ".stl"));');
+      expect(await size({ file }, { i: 1 })).toEqual(found);
+      const missing = await size({ file });
+      expect(missing.size).toBeUndefined();
+      expect(missing.log.join("\n")).toMatch(/Can't open import file '.*missing\.stl'/);
+      writeFileSync(file, 'f = "m.stl"; import(f);');
+      expect(await size({ file }, { f: "lib/part2.stl" })).toEqual(found);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("exports formats OpenSCAD writes directly", async () => {
     const svg = await engine.exportFormat(src("square([10, 5]);"), "svg");
     expect(svg.ok).toBe(true);
     expect(new TextDecoder().decode(svg.bytes)).toContain("<svg");
@@ -137,7 +180,6 @@ describe("WasmEngine", () => {
     expect(await engine.version()).toMatch(/\d{4}\.\d{2}\.\d{2}/);
   });
 
-  it("enforces a timeout and recovers afterwards", async () => {
   it("ends the jobs that are running or waiting when it is disposed", async () => {
     const other = new WasmEngine({ workers: 1 });
     const slow = "function f(n, a = 0) = n == 0 ? a : f(n - 1, a + 1); echo(f(1e9)); cube(1);";
@@ -147,6 +189,7 @@ describe("WasmEngine", () => {
     for (const r of await Promise.all(jobs)) expect(r).toMatchObject({ ok: false, log: { errors: ["ERROR: Engine disposed"] } });
   });
 
+  it("enforces a timeout and recovers afterwards", async () => {
     const fast = new WasmEngine({ timeoutMs: 1000, workers: 1 });
     try {
       const slow = await fast.computeMesh(src("function f(n, a = 0) = n == 0 ? a : f(n - 1, a + 1); echo(f(1e9)); cube(1);"));
