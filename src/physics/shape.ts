@@ -6,6 +6,7 @@
  * shapes in a web worker and post them back.
  */
 
+import { UserError } from "../errors.js";
 import type { Vec3 } from "../lab/types.js";
 import type { Rapier } from "./world.js";
 
@@ -59,7 +60,7 @@ export function meshVolumeAndArea(mesh: TriangleMesh): { volume: number; area: n
 
 export function buildCollisionShape(R: Rapier, mesh: TriangleMesh): CollisionShape {
   const { positions } = mesh;
-  if (positions.length < 12) throw new Error("The model has no volume to collide with.");
+  if (positions.length < 12) throw new UserError("The model has no volume to collide with.");
   const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < positions.length; i++) {
     const k = i % 3;

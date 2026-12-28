@@ -11,6 +11,7 @@
  */
 
 import type * as RAPIER from "@dimforge/rapier3d-simd-compat";
+import { UserError } from "../errors.js";
 import type { MassProperties, Vec3 } from "../lab/types.js";
 import { EVERYDAY_OBJECTS, type ObjectKind, type ObjectPart } from "./objects.js";
 import { outsideOf, sliceRoundFaces, type CollisionShape } from "./shape.js";
@@ -135,7 +136,8 @@ export class TableWorld {
     const body = this.world.createRigidBody(desc);
     if (this.addColliders(body, shape.hulls, opts.friction, opts.restitution ?? DEFAULT_RESTITUTION).length === 0) {
       this.world.removeRigidBody(body);
-      throw new Error("The model is too thin to collide with anything.");
+      // The model's doing, not a fault of the table: as a UserError the AI gets it as it stands, not as an internal error.
+      throw new UserError("The model is too thin to collide with anything.");
     }
     return this.register(body, shape.hulls, place);
   }

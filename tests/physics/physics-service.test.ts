@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { UserError } from "../../src/errors.js";
 import { DEFAULT_PRINT } from "../../src/lab/materials.js";
 import { PhysicsService } from "../../src/physics/physics-service.js";
 import { box } from "../helpers/meshes.js";
@@ -26,6 +27,14 @@ describe("PhysicsService", () => {
     expect(tip.report).toMatch(/^Slope of the table/);
     expect(stand.mass.mass).toBeGreaterThan(0);
     expect(gap).toBeLessThan(250);
+  });
+
+  it("hands on what is wrong with the model as an error for the user", async () => {
+    service = new PhysicsService();
+    // A wire of 1 µm: nothing of it is left to touch the table.
+    const run = service.run(box([0, 0, 0], [30, 0.001, 0.001]), "wire", DEFAULT_PRINT, { test: "stand" });
+    await expect(run).rejects.toBeInstanceOf(UserError);
+    await expect(run).rejects.toThrow("The model is too thin to collide with anything.");
   });
 
   it("stops a test that takes too long, and works again after that", async () => {
