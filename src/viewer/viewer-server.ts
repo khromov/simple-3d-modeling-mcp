@@ -484,6 +484,8 @@ export class ViewerServer {
   }
 
   async stop(): Promise<void> {
+    // A start that is under way would otherwise go on to listen after this.
+    await this._starting?.catch(() => {});
     for (const client of this._clients) {
       try {
         client.terminate();

@@ -205,6 +205,16 @@ describe("ViewerServer", () => {
     ws.close();
   });
 
+  it("stays stopped when it is stopped while it starts", async () => {
+    server = new ViewerServer();
+    const starting = server.start();
+    await server.stop();
+    const url = await starting;
+    expect(server.isRunning).toBe(false);
+    expect(server.url).toBeNull();
+    await expect(fetch(url)).rejects.toThrow();
+  });
+
   it("notifies WebSocket clients with stats and serves the mesh", async () => {
     server = new ViewerServer();
     const url = await server.start();
