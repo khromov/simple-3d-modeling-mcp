@@ -43,9 +43,24 @@ describe("WasmEngine", () => {
     expect(computeStats(r.mesh!).colors).toEqual(["#ff0000"]);
   });
 
+  it("keeps how see-through a part without a colour is", async () => {
+    // OpenSCAD writes its default colour with the alpha. The preview depends on that.
+    const r = await engine.computeMesh(src('color(alpha = 0.3) cube(20); translate([30, 0, 0]) color("blue") cube(5);'));
+    const c = r.mesh!.colors!;
+    const seen = new Set(Array.from({ length: c.length / 4 }, (_, t) => c.subarray(t * 4, t * 4 + 4).join(",")));
+    expect([...seen].sort()).toEqual(["0,0,255,255", "249,215,44,76"]);
+    expect(computeStats(r.mesh!).colors).toEqual(["#0000ff"]); // see-through is not a colour
+  });
+
   it("applies parameter overrides", async () => {
     const r = await engine.computeMesh(src("size = 10; label = \"x\"; cube(size);"), { size: 20, label: "y" });
     expect(computeStats(r.mesh!).size).toEqual([20, 20, 20]);
+  });
+
+  it("passes every character of a string override on", async () => {
+    const text = 'a\bb\fc\td\ne"f\\b\u0001';
+    const r = await engine.validate(src("s = \"\"; echo(len(s), [for (c = s) ord(c)]);"), { s: text });
+    expect(r.log).toEqual({ errors: [], warnings: [], echo: [`${text.length}, [${[...text].map((c) => c.charCodeAt(0)).join(", ")}]`] });
   });
 
   it("returns echo output and warnings", async () => {
@@ -83,6 +98,14 @@ describe("WasmEngine", () => {
   it("keeps echoed strings with newlines whole", async () => {
     const r = await engine.validate(src('echo("first\\nsecond"); cube(1);')); // OpenSCAD's \n escape
     expect(r.log.echo).toEqual(['"first\nsecond"']);
+  });
+
+  it("keeps echoed strings with quotes and backslashes apart from what OpenSCAD prints after them", async () => {
+    const r = await engine.computeMesh(src('echo("5\\" wide"); echo("C:\\\\parts\\\\"); echo("a\\"b\\nc"); cube(1);'));
+    expect(r.log).toEqual({ errors: [], warnings: [], echo: ['"5" wide"', '"C:\\parts\\"', '"a"b\nc"'] });
+    // A 2D design is evaluated more than once: each echo still comes once.
+    const flat = await engine.computeMesh(src('echo("5\\" wide"); square(3);'));
+    expect(flat.log.echo).toEqual(['"5" wide"']);
   });
 
   it("supports the bundled BOSL2 library", async () => {
@@ -159,6 +182,32 @@ describe("WasmEngine", () => {
     }
   });
 
+  it("looks for an imported file next to the file that imports it, as OpenSCAD does", async () => {
+    const folder = join(dir, "nested");
+    mkdirSync(join(folder, "lib"), { recursive: true });
+    const stl = (await engine.exportFormat(src("cube(7);"), "stl")).bytes!;
+    writeFileSync(join(folder, "part.stl"), stl);
+    writeFileSync(join(folder, "plate"), "not a model");
+    const file = join(folder, "main.scad");
+    const evaluate = async (main: string, lib: string) => {
+      writeFileSync(file, main);
+      writeFileSync(join(folder, "lib", "sub.scad"), lib);
+      const { src: used, result } = await evaluateSource({ file }, (s) => engine.computeMesh(s), (r) => r.log);
+      return { ok: result.ok, read: used.deps.map((d) => d.path).filter((p) => !p.endsWith(".scad")), warnings: result.log.warnings.join("\n") };
+    };
+    // The file is next to main.scad only: OpenSCAD does not find it from lib/, so it is not read either.
+    for (const lib of ['module m() import("part.stl");\n', 'module m() { f = "part.stl"; import(f); }\n']) {
+      for (const how of ["use", "include"]) {
+        const r = await evaluate(`${how} <lib/sub.scad>\nm();\n`, lib);
+        expect(r, `${how}: ${lib}`).toMatchObject({ ok: false, read: [] });
+        expect(r.warnings).toMatch(/Can't open import file '.*lib\/part\.stl'/);
+      }
+    }
+    expect(await evaluate("use <lib/sub.scad>\nm();\n", 'module m() import("../part.stl");\n')).toMatchObject({ ok: true, read: [join(folder, "part.stl")] });
+    // An argument that is not the file is not read, and the file is still found.
+    expect(await evaluate('import(convexity = "plate", file = "part.stl");\n', "")).toMatchObject({ ok: true, read: [join(folder, "part.stl")] });
+  });
+
   it("finds files of every format by a name that only OpenSCAD knows", async () => {
     const folder = join(dir, "formats");
     mkdirSync(folder, { recursive: true });
@@ -191,6 +240,20 @@ describe("WasmEngine", () => {
     expect(used.deps.map((d) => d.path)).toEqual([join(folder, "n1.json"), join(folder, "n1.dxf")]);
   });
 
+  it("does not hand a model what is in a hidden file", async () => {
+    const folder = join(dir, "hidden");
+    mkdirSync(join(folder, ".keys"), { recursive: true });
+    writeFileSync(join(folder, ".keys", "token.json"), '{"token": "secret"}');
+    writeFileSync(join(folder, "open.json"), '{"size": 7}');
+    const slashes = folder.replaceAll("\\", "/");
+    const evaluate = (code: string) => evaluateSource({ code }, (s) => engine.validate(s), (r) => r.log);
+    // Written out, or put together so that only OpenSCAD knows the name.
+    for (const code of [`d = import("${slashes}/.keys/token.json"); echo(d);`, `d = import(str("${slashes}/.keys/", "token", ".json")); echo(d);`]) {
+      await expect(evaluate(code), code).rejects.toThrow(/token\.json is a hidden file/);
+    }
+    expect((await evaluate(`d = import("${slashes}/open.json"); echo(d);`)).result.log.echo).toEqual(["{ size : 7 }"]);
+  });
+
   it("exports formats OpenSCAD writes directly", async () => {
     const svg = await engine.exportFormat(src("square([10, 5]);"), "svg");
     expect(svg.ok).toBe(true);
@@ -217,6 +280,20 @@ describe("WasmEngine", () => {
 
   it("reports the OpenSCAD version", async () => {
     expect(await engine.version()).toMatch(/\d{4}\.\d{2}\.\d{2}/);
+  });
+
+  it("asks for the version again when it could not find it out", async () => {
+    const flaky = new WasmEngine({ workers: 1 });
+    try {
+      const pool = (flaky as unknown as { pool: { run(...args: unknown[]): Promise<unknown> } }).pool;
+      vi.spyOn(pool, "run").mockRejectedValueOnce(new Error("worker crashed")).mockResolvedValueOnce({ id: 1, exitCode: -1, lines: [], crash: "Out of memory" });
+      expect(await flaky.version()).toBe("unknown (worker crashed)");
+      // A worker that answers, but could not start OpenSCAD.
+      expect(await flaky.version()).toBe("unknown (Out of memory)");
+      expect(await flaky.version()).toMatch(/\d{4}\.\d{2}\.\d{2}/);
+    } finally {
+      await flaky.dispose();
+    }
   });
 
   it("ends the jobs that are running or waiting when it is disposed", async () => {

@@ -241,7 +241,9 @@ export function voxelize(mesh: Mesh, print: PrintSettings, opts: VoxelizeOptions
   for (let i = 0; i < 30; i++) h = Math.cbrt((solid + 0.25 * area * h) / target);
   h = Math.max(h, Math.cbrt((size[0] * size[1] * size[2]) / MAX_GRID_CELLS));
 
-  const n = chooseCounts(mesh, min, size, h);
+  let n = chooseCounts(mesh, min, size, h);
+  // Fitting the grid lines to the faces can add up to a fifth per axis: coarsen until the limit holds again.
+  while (n[0] * n[1] * n[2] > MAX_GRID_CELLS) n = chooseCounts(mesh, min, size, (h *= 1.02));
   const cell = size.map((v, k) => v / n[k]) as Vec3;
   const grid = { n, h: cell, origin: min };
   const cells = n[0] * n[1] * n[2];

@@ -92,13 +92,22 @@ describe("force test tools", () => {
       const before = structuredClone(app.viewer.lab.setup(version));
       expect((await call("stress_test", { code: SHELF, supports: [{ at: { point: [0, 0, 900] }, kind: "fixed" }] })).isError).toBe(true);
       expect(app.viewer.lab.setup(version)).toEqual(before);
+      // A setup that loads nothing is refused before it is stored, too.
+      const idle = await call("stress_test", { code: SHELF, loads: [{ at: { side: "right" }, force: [0, 0, 0] }], ownWeight: false });
+      expect(idle.isError).toBe(true);
+      expect(textOf(idle)).toMatch(/nothing to test: every load is zero/);
+      expect(app.viewer.lab.setup(version)).toEqual(before);
       expect((await call("stress_test", { code: "square([100, 20]);", supports: HELD_LEFT })).isError).toBe(true);
       expect(textOf(await call("stress_test", { code: "cube([90, 20, 5]);", loads: [{ at: { side: "right" }, force: [0, 0, -1] }], quality: "fast" }))).toContain("Held: left side");
     });
 
     it("drops custom numbers when another plastic is named", async () => {
       const custom = await call("stress_test", { code: SHELF, supports: HELD_LEFT, loads: HALF_KG_AT_END, print: { material: "custom", custom: { strength: 5, modulus: 100 } }, quality: "fast" });
-      expect(textOf(custom)).toContain("Custom: 5 MPa along the layers");
+      // Across the layers it is worked out from the custom strength, and printed with no more digits than that has.
+      expect(textOf(custom)).toContain("Custom: 5 MPa along the layers, 2.18 MPa across them");
+      // Numbers that a change leaves out stay.
+      const denser = await call("stress_test", { code: SHELF, print: { custom: { density: 1.5 } }, quality: "fast" });
+      expect(textOf(denser)).toContain("Custom: 5 MPa along the layers");
       const petg = await call("stress_test", { code: SHELF, print: { material: "petg" }, quality: "fast" });
       expect(textOf(petg)).toContain("PETG: 50.8 MPa along the layers");
       expect(textOf(petg)).not.toContain("custom values");

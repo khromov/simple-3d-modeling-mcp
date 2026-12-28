@@ -60,6 +60,9 @@ export function testPlace(R: Rapier, thing: PhysicsModel, opts: Turned & { held?
 
 // -- Stand --------------------------------------------------------------------
 
+/** Degrees: a part that leans over by more than this did not stay as it was put down. */
+const FALLEN = 5;
+
 export interface StandResult {
   /** stands = still upright where it was put; shifts = upright, but it slid or turned; falls = leans over by more than 5°. */
   outcome: "stands" | "shifts" | "falls";
@@ -89,7 +92,7 @@ export function testStand(R: Rapier, model: PhysicsModel, opts: Turned = {}): St
     }, 2);
     const end = table.centerOfMass(id), lean = table.tilt(id);
     const moved = Math.hypot(end[0] - start[0], end[1] - start[1]);
-    const outcome = lean > 5 || fallsToward !== undefined ? "falls" : moved > 1 ? "shifts" : "stands";
+    const outcome = lean > FALLEN || fallsToward !== undefined ? "falls" : moved > 1 ? "shifts" : "stands";
     return { outcome, lean, moved, fallsToward: outcome === "falls" ? fallsToward : undefined, settled, onTable: table.isOnTable(id), pose: table.pose(id) };
   });
 }
@@ -99,6 +102,8 @@ export function testStand(R: Rapier, model: PhysicsModel, opts: Turned = {}): St
 export interface TipResult {
   /** Downhill direction, degrees from +X. */
   direction: number;
+  /** Set when it went over on the level table, before any tilting: degrees it leans where it came to rest. Nothing was measured then. */
+  fell?: number;
   /** What happens first as the table is tilted, and at which slope in degrees. Missing when it holds up to 85°. */
   first?: { motion: Motion; angle: number };
   /** Slope at which it falls over if it cannot slide. Missing when it holds up to 85°. */
@@ -112,7 +117,10 @@ export const MAX_SLOPE = 85;
 
 /** Tilts the table slowly until the model slides or falls over, once per direction. */
 export function testTip(R: Rapier, model: PhysicsModel, opts: Turned & { directions?: number[] } = {}): TipResult[] {
-  return (opts.directions ?? [0, 90, 180, 270]).map((direction) => {
+  const directions = opts.directions ?? [0, 90, 180, 270];
+  const fallen = fallsWhenPlaced(R, model, opts);
+  if (fallen) return directions.map((direction) => ({ direction, ...fallen }));
+  return directions.map((direction) => {
     const real = findSlope(R, model, opts, direction);
     const tipsAt = real.motion === "tips" ? real.angle : findSlope(R, { ...model, friction: 20 }, opts, direction).angle;
     return {
@@ -160,6 +168,8 @@ export interface PushTestResult {
   direction: number;
   /** Height of the push above the table, mm. */
   height: number;
+  /** Set when it went over before it was pushed: degrees it leans where it came to rest. Nothing was measured then. */
+  fell?: number;
   /** Missing when it withstood 20 times its own weight. */
   motion?: Motion;
   /** Force in N just before it gave way, or the largest one tried. */
@@ -169,6 +179,8 @@ export interface PushTestResult {
 
 /** Pushes level, in line with the centre of mass, with a slowly growing force. */
 export function testPush(R: Rapier, model: PhysicsModel, opts: Turned & { direction?: number; height?: number } = {}): PushTestResult {
+  const fallen = fallsWhenPlaced(R, model, opts);
+  if (fallen) return { direction: opts.direction ?? 0, height: opts.height ?? 0, newtons: 0, ...fallen };
   // As with the slope: a quick push to find roughly how much it takes, then a slow one from just below.
   const rough = pushUntilItMoves(R, model, opts, 0, 1);
   return rough.motion ? pushUntilItMoves(R, model, opts, rough.newtons * 0.8, 1 / 16) : rough;
@@ -303,6 +315,20 @@ function onTable<T>(R: Rapier, model: PhysicsModel, { rotation }: Turned, lift: 
   } finally {
     table.dispose();
   }
+}
+
+/**
+ * Tilting and pushing measure when a part at rest gives way. One that goes over by itself on the level table
+ * was never at rest as it was put down: measured all the same, the numbers would be those of the part lying
+ * where it fell, and would pass for the design's.
+ */
+function fallsWhenPlaced(R: Rapier, model: PhysicsModel, opts: Turned): { fell: number; pose: Pose } | undefined {
+  return onTable(R, model, opts, 0, (table, id) => {
+    settle(table, id, 1); // as the measurements start
+    if (table.tilt(id) <= FALLEN) return undefined;
+    settle(table, id, 10); // on to where it comes to rest, for the report and the picture
+    return { fell: table.tilt(id), pose: table.pose(id) };
+  });
 }
 
 /** Steps until the body has been still for a quarter of a second (true) or time is up (false). */

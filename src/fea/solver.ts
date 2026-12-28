@@ -231,7 +231,7 @@ class Grid {
           if (this.part[at[i] >> 3] !== this.part[at[j] >> 3]) continue;
           // Next to a gap only cells that meet face to face, on the same side, hold together.
           if (gaps.has(g)) {
-            const axis = strides.indexOf(Math.abs(a - b));
+            const axis = strides.lastIndexOf(Math.abs(a - b)); // the last: an axis with one cell has the stride of the next
             const sameFace = [1, 2, 4].includes((at[i] & 7) ^ (at[j] & 7));
             if (axis < 0 || !sameFace || faces.has(pairKey(Math.min(a, b), axis))) continue;
           }
@@ -318,7 +318,7 @@ class Grid {
 }
 
 /** Where narrow gaps were opened. */
-interface Opened {
+export interface Opened {
   /** Faces between neighbouring cells on either side of a gap, see {@link pairKey}. */
   faces: Set<number>;
   /** Cells left out because the gap runs through them. */
@@ -331,6 +331,8 @@ const pairKey = (cell: number, axis: number): number => cell * 3 + axis;
 /** This many steps from cell to cell around a gap still count as its bottom: then it is a groove, not a slit. */
 const GROOVE_STEPS = 12;
 const MAX_GAP_CHECKS = 1500;
+/** Checks on top of those, for the rows of a gap that start between two samples. */
+const MAX_EXTRA_GAP_CHECKS = 6000;
 const AROUND = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].map((z) => [x, y, z]))).filter((d) => d.some((v) => v !== 0));
 
 /**
@@ -338,15 +340,19 @@ const AROUND = [-1, 0, 1].flatMap((x) => [-1, 0, 1].flatMap((y) => [-1, 0, 1].ma
  * are: around their bottom the sides hold together anyway. Where the plastic does not
  * connect them within a few cells, the gap is opened: cells that have it inside are left
  * out, and neighbours on either side are kept apart. Returns the smallest gap opened.
+ * Exported for the tests, which need gaps with more places than a quick solve has.
  */
-function openGaps({ n, gaps }: VoxelModel, usable: (cell: number) => boolean, opened: Opened): number | undefined {
+export function openGaps({ n, gaps }: Pick<VoxelModel, "n" | "gaps">, usable: (cell: number) => boolean, opened: Opened): number | undefined {
   const count = gaps.width.length;
   if (count === 0) return undefined;
   const [nx, ny] = n, strides = [1, nx, nx * ny];
+  const { below, above, within, width, clear } = gaps;
+  /** The axis a gap lies across. Where the grid is one cell thick, two axes have the same stride: the gap is across the second. */
+  const axisOf = (i: number) => strides.lastIndexOf((above[i] - below[i]) / (within[i] >= 0 ? 2 : 1));
   const blocked = new Set<number>(), apart = new Set<number>();
   for (let i = 0; i < count; i++) {
-    if (gaps.within[i] >= 0) blocked.add(gaps.within[i]);
-    else apart.add(pairKey(gaps.below[i], strides.indexOf(gaps.above[i] - gaps.below[i])));
+    if (within[i] >= 0) blocked.add(within[i]);
+    else apart.add(pairKey(below[i], axisOf(i)));
   }
   const connected = (from: number, to: number): boolean => {
     const seen = new Set([from]);
@@ -370,30 +376,61 @@ function openGaps({ n, gaps }: VoxelModel, usable: (cell: number) => boolean, op
     }
     return false;
   };
-  // Neighbouring places have the same answer, so a sample does for large gaps.
-  const { below, above, within, width, clear } = gaps;
   const sure: number[] = [], unsure: number[] = [];
   for (let i = 0; i < count; i++) (clear[i] && usable(below[i]) && usable(above[i]) ? sure : unsure).push(i);
+  const position = (c: number) => [c % nx, Math.floor(c / nx) % ny, Math.floor(c / (nx * ny))];
+
+  // Neighbouring places have the same answer, so a sample does for large gaps: every so many places are
+  // checked, in grid order, and a place that is not takes the answer of the one before it in its row: the
+  // same gap one cell back, with unbroken plastic on both sides. That keeps an answer within its gap and
+  // its neighbourhood. In grid order alone, the place after the hinged end of a lid is its free end one
+  // row on, and the place after a groove can be the slit beside it.
   const every = Math.ceil(sure.length / MAX_GAP_CHECKS);
+  const before = new Int32Array(sure.length).fill(-1);
+  if (every > 1) {
+    /** As voxelize() numbers the places: the same gap one cell further is 6 · stride away. */
+    const place = (i: number) => (within[i] >= 0 ? within[i] * 6 + 1 : below[i] * 6) + 2 * axisOf(i);
+    const known = new Map(sure.map((i, k) => [place(i), k]));
+    const joined = (c: number, axis: number) => !blocked.has(c) && !blocked.has(c + strides[axis]) && !apart.has(pairKey(c, axis));
+    sure.forEach((i, k) => {
+      const row = axisOf(i) === 0 ? 1 : 0; // rows run along the first axis that the gap lies in
+      if (position(within[i] >= 0 ? within[i] : below[i])[row] + 1 >= n[row]) return;
+      const next = known.get(place(i) + 6 * strides[row]);
+      if (next !== undefined && next > k && joined(below[i], row) && joined(above[i], row)) before[next] = k;
+    });
+  }
+  // A row that starts between two samples has nothing to go by and gets a check of its own, as far as the
+  // extra ones go. Beyond that it does as the place before it in grid order, whichever gap that was in.
+  const answer = new Uint8Array(sure.length), since = new Int32Array(sure.length);
   const openAt = new Set<number>();
-  let open = false, narrowest: number | undefined;
+  let narrowest: number | undefined;
+  let extra = MAX_EXTRA_GAP_CHECKS;
   const separate = (i: number) => {
     openAt.add(within[i] >= 0 ? within[i] : below[i]);
     if (within[i] >= 0) opened.cells.add(within[i]);
-    else opened.faces.add(pairKey(below[i], strides.indexOf(above[i] - below[i])));
+    else opened.faces.add(pairKey(below[i], axisOf(i)));
   };
   sure.forEach((i, k) => {
-    if (k % every === 0) open = !connected(below[i], above[i]);
-    if (!open) return;
+    const b = before[k], near = b >= 0 && since[b] + 1 < every;
+    if (k % every === 0 || (!near && extra-- > 0)) {
+      answer[k] = connected(below[i], above[i]) ? 0 : 1;
+    } else if (near) {
+      answer[k] = answer[b];
+      since[k] = since[b] + 1;
+    } else {
+      answer[k] = k > 0 ? answer[k - 1] : 0;
+      since[k] = every; // not an answer to pass on
+    }
+    if (!answer[k]) return;
     separate(i);
     narrowest = Math.min(narrowest ?? Infinity, width[i]);
   });
   // At the rim of the part and along slanted gaps there is too little to go by: do as the places next to it.
   for (let round = 0; round < 3 && openAt.size > 0; round++) {
     for (const i of unsure) {
-      const c = within[i] >= 0 ? within[i] : below[i];
-      if (openAt.has(c)) separate(i);
-      else for (const [x, y, z] of AROUND) if (openAt.has(c + x + nx * (y + ny * z))) { separate(i); break; }
+      const c = within[i] >= 0 ? within[i] : below[i], at = position(c);
+      const next = ([x, y, z]: number[]) => [x, y, z].every((d, k) => at[k] + d >= 0 && at[k] + d < n[k]) && openAt.has(c + x + nx * (y + ny * z));
+      if (openAt.has(c) || AROUND.some(next)) separate(i);
     }
   }
   return narrowest;
@@ -533,7 +570,17 @@ function setUp(mesh: Mesh, model: StressModel, maxCells: number): Setup {
     for (let i = 0; i < s.count; i++) {
       const e = grid.locate(s.points, i * 3, s.normals);
       if (e === -2) throw new UserError("A load pushes on a piece that is not connected to any support. Connect the pieces in the model, or support that piece too.");
-      if (e < 0) throw new UserError("A load is on a detail too thin for this grid. Use a higher quality setting.");
+      if (e < 0) {
+        // Solid in the model, but nothing in the print: a face without top or bottom layers, and no infill behind it.
+        const at = [0, 1, 2].map((k) => Math.min(voxels.n[k] - 1, Math.max(0, Math.floor((s.points[i * 3 + k] - voxels.origin[k]) / voxels.h[k] - s.normals[i * 3 + k] * 0.01))));
+        const c = at[0] + voxels.n[0] * (at[1] + voxels.n[1] * at[2]);
+        if (voxels.fill[c] >= MIN_FILL && scale[c] < MIN_SCALE && !opened.cells.has(c)) {
+          throw new UserError(
+            `A load is on a face that the print leaves open: with ${print.topBottomLayers} top/bottom layers and ${print.infill}% infill there is no plastic behind it. Print it with top and bottom layers or with infill, or put the load on a wall.`,
+          );
+        }
+        throw new UserError("A load is on a detail too thin for this grid. Use a higher quality setting.");
+      }
       grid.weights(e, s.points, i * 3, w8, 0);
       for (let a = 0; a < 8; a++) {
         const node = cells.corners[e * 8 + a] * 3, f = (w8[a] * s.areas[i]) / area;
@@ -915,7 +962,8 @@ function checkContact(s: Springs, u: Float64Array): { active: Uint8Array; wrong:
     if (active[i]) push += s.stiffness[i] * into;
     if (active[i] !== s.active[i]) wrong += s.stiffness[i] * Math.abs(into);
   }
-  return { active, wrong: push > 0 ? wrong / push : 1 };
+  // Nothing presses on the supports any more: wrong until the springs that pulled have let go, then settled.
+  return { active, wrong: push > 0 ? wrong / push : wrong > 0 ? 1 : 0 };
 }
 
 /**

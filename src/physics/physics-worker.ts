@@ -98,7 +98,8 @@ port.on("message", async ({ id, key, mesh, print, held = [], run }: PhysicsJob) 
       [report, pose] = [describeTip(r), weakestDirection(r)!.pose];
     } else if (run.test === "push") {
       const r = (run.directions ?? [0]).map((direction) => testPush(R, part, { rotation, direction, height: run.height }));
-      [report, pose] = [r.map(describePush).join("\n"), r[0].pose];
+      // A part that fell over before it was pushed says so once, not per direction.
+      [report, pose] = [[...new Set(r.map(describePush))].join("\n"), r[0].pose];
     } else {
       const r = testDrop(R, part, { rotation, height: run.height });
       [report, pose] = [describeDrop(r), r.pose];

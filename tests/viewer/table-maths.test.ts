@@ -49,10 +49,65 @@ describe("dragging", () => {
     expect(horizon[1]).toBe(650);
   });
 
+  it("does not swing from side to side when the pointer is at the horizon", () => {
+    // A low camera, so that the horizon is on screen. The place on the level plane is then very far off.
+    const low = { point: [0, 0, 20] as Vec3, view: unit([0, 800, -130]) };
+    const at = (sideways: number) => dragTarget({ origin: [0, -800, 150], direction: unit([sideways, 1, 0.01]) }, low, "slide");
+    expect(at(0)[0]).toBeCloseTo(0, 6);
+    expect(at(0)[1]).toBe(650);
+    // It used to be at one far corner of the table and at the other: 1800 mm apart.
+    expect(Math.abs(at(0.002)[0] - at(-0.002)[0])).toBeLessThan(10);
+  });
+
   it("stays within reach", () => {
     const far = dragTarget(through([5000, 0, 3000]), start, "lift");
     expect(far[0]).toBeLessThanOrEqual(900);
     expect(far[2]).toBeLessThanOrEqual(900);
+  });
+
+  it("stays put when the camera is almost level with the point that is held", () => {
+    // 3 mm above it, or below it, from 300 mm away: the level plane is seen nearly edge-on.
+    for (const height of [43, 37]) {
+      const near: Vec3 = [0, -300, height];
+      const taken = { point, view: unit([0, 300, 40 - height]) };
+      const ray: Ray = { origin: near, direction: taken.view };
+      close(dragTarget(ray, taken, "slide"), point); // it used to jump halfway to the camera
+      close(dragTarget(ray, taken, "lift"), point);
+    }
+    // Exactly level, every ray meets the plane at the camera itself: the thing stays where it is.
+    const level = { point, view: [0, 1, 0] as Vec3 };
+    close(dragTarget({ origin: [0, -300, 40], direction: unit([0.1, 1, -0.01]) }, level, "slide"), point);
+  });
+
+  describe("with the camera below the point that is held", () => {
+    // The top of a tall part, 150 mm up, seen from 300 mm away and only 60 mm above the table.
+    const low: Vec3 = [0, -300, 60], top: Vec3 = [0, 0, 150];
+    const held = { point: top, view: unit([top[0] - low[0], top[1] - low[1], top[2] - low[2]]) };
+    const from = (p: Vec3): Ray => ({ origin: low, direction: unit([p[0] - low[0], p[1] - low[1], p[2] - low[2]]) });
+    const distance = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+    it("does not jump to where the camera is when the pointer goes down", () => {
+      // It used to end up at the camera's x and y, 300 mm away.
+      expect(distance(dragTarget(from([0, 0, 149]), held, "lift"), top)).toBeLessThan(2);
+      const down = dragTarget(from([30, 0, 120]), held, "lift");
+      expect(down[2]).toBe(150); // never pressed down
+      expect(Math.hypot(down[0] - 30, down[1])).toBeLessThan(15);
+      const above = dragTarget(from([30, 0, 150.001]), held, "lift"), below = dragTarget(from([30, 0, 149.999]), held, "lift");
+      expect(distance(above, below)).toBeLessThan(0.01);
+    });
+
+    it("still lifts and moves sideways", () => {
+      expect(dragTarget(from([0, 0, 220]), held, "lift")[2]).toBeGreaterThan(200);
+      close(dragTarget(from(top), held, "lift"), top);
+    });
+
+    it("slides at the height it was taken at, seen from below", () => {
+      close(dragTarget(from(top), held, "slide"), top);
+      close(dragTarget(from([40, 20, 150]), held, "slide"), [40, 20, 150]);
+      // A pointer below the horizon of that height meets it nowhere: as far away as a hand reaches, not at the camera.
+      const never = dragTarget({ origin: low, direction: unit([0, 1, -0.3]) }, held, "slide");
+      expect(never).toEqual([0, 650, 150]);
+    });
   });
 });
 

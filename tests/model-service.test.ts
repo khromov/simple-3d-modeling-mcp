@@ -25,6 +25,10 @@ describe("ModelService", () => {
     expect(b.ok && b.model.stats.size).toEqual([1, 2, 3]);
     await svc.getModel(prepareSource({ code: "cube(1);" }), { x: 1 });
     expect(computeMesh).toHaveBeenCalledTimes(2);
+    // No overrides is the same model as none given: one evaluation, and one version in the viewer.
+    const c = await svc.getModel(prepareSource({ code: "cube(1);" }), {});
+    expect(c.ok && c.cached && a.ok && c.model.key === a.model.key).toBe(true);
+    expect(computeMesh).toHaveBeenCalledTimes(2);
   });
 
   it("deduplicates concurrent requests", async () => {

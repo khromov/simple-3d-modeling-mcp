@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryTransport, type Session } from "@tmcp/transport-in-memory";
@@ -296,10 +296,143 @@ describe("MCP server", () => {
     expect(app.viewer.state.latest?.source?.params).toEqual(["s=4"]);
   });
 
+  it("does not let a model read a hidden file", async () => {
+    const home = mkdtempSync(join(tmpdir(), "s3d-home-"));
+    try {
+      mkdirSync(join(home, ".keys"));
+      const token = join(home, ".keys", "token.json");
+      writeFileSync(token, '{"token": "s3cr3t"}');
+      for (const tool of ["render", "validate"]) {
+        const r = await call(tool, { code: `d = import(${JSON.stringify(token)}); echo(d); cube(1);` });
+        expect(r.isError, tool).toBe(true);
+        expect(textOf(r), tool).toMatch(/token\.json is a hidden file/);
+        expect(textOf(r), tool).not.toContain("s3cr3t");
+      }
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("only reads .scad files", async () => {
     writeFileSync(join(outDir, "secret.txt"), "x");
     expect(textOf(await call("read_scad_file", { path: join(outDir, "secret.txt") }))).toMatch(/not a .scad file/);
     expect(textOf(await call("save_scad_file", { path: join(outDir, "x.sh"), code: "rm -rf /" }))).toMatch(/must end in .scad/);
+  });
+
+  // Making a link needs a privilege on Windows.
+  const itWithLinks = process.platform === "win32" ? it.skip : it;
+
+  itWithLinks("does not write through a link that points nowhere unless told to overwrite", async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), "s3d-elsewhere-"));
+    try {
+      symlinkSync(join(elsewhere, "a.stl"), join(outDir, "link.stl"));
+      const first = await call("export", { code: "cube(1);", path: "link.stl" });
+      expect(textOf(first)).toContain(join(outDir, "link-1.stl"));
+
+      // A numbered name can be such a link too.
+      writeFileSync(join(outDir, "taken.stl"), "x");
+      symlinkSync(join(elsewhere, "b.stl"), join(outDir, "taken-1.stl"));
+      expect(textOf(await call("export", { code: "cube(1);", path: "taken.stl" }))).toContain(join(outDir, "taken-2.stl"));
+
+      symlinkSync(join(elsewhere, "c.scad"), join(outDir, "link.scad"));
+      const saved = await call("save_scad_file", { path: "link.scad", code: "cube(1);" });
+      expect(saved.isError).toBe(true);
+      expect(textOf(saved)).toMatch(/already exists/);
+      expect(readdirSync(elsewhere)).toEqual([]);
+
+      // Asked to overwrite, it writes where the link points, as any program does.
+      expect((await call("save_scad_file", { path: "link.scad", code: "cube(1);", overwrite: true })).isError).toBeFalsy();
+      expect(readdirSync(elsewhere)).toEqual(["c.scad"]);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it("says what is wrong with a path that is a folder, or has a file in the way", async () => {
+    const folder = join(outDir, "folder.scad");
+    mkdirSync(folder);
+    for (const r of [
+      await call("read_scad_file", { path: folder }),
+      await call("save_scad_file", { path: folder, code: "cube(1);" }),
+      await call("save_scad_file", { path: folder, code: "cube(1);", overwrite: true }),
+    ]) {
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toBe(`${folder} is a folder, not a file.`);
+    }
+
+    writeFileSync(join(outDir, "blocker"), "x");
+    for (const r of [
+      await call("export", { code: "cube(1);", path: "blocker/part.stl" }),
+      await call("save_scad_file", { path: "blocker/part.scad", code: "cube(1);" }),
+    ]) {
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toMatch(/^Could not write .*blocker.part\.\w+: E[A-Z]+: /);
+    }
+  });
+
+  // Nothing is out of bounds for root, and Windows has no such permission bits.
+  const itWithPermissions = process.platform === "win32" || process.getuid?.() === 0 ? it.skip : it;
+
+  itWithPermissions("says so when it may not read or write a file", async () => {
+    const locked = join(outDir, "locked.scad");
+    writeFileSync(locked, "cube(1);");
+    chmodSync(locked, 0o000);
+    const lockedFolder = join(outDir, "locked");
+    mkdirSync(lockedFolder, { mode: 0o500 });
+    try {
+      for (const read of [await call("read_scad_file", { path: locked }), await call("render", { file: locked }), await call("validate", { file: locked })]) {
+        expect(read.isError).toBe(true);
+        expect(textOf(read)).toMatch(/^Could not read .*locked\.scad: EACCES: permission denied/);
+      }
+      for (const r of [
+        await call("save_scad_file", { path: locked, code: "cube(2);", overwrite: true }),
+        await call("export", { code: "cube(1);", path: "locked/part.stl" }),
+      ]) {
+        expect(r.isError).toBe(true);
+        expect(textOf(r)).toMatch(/^Could not write .*: EACCES: permission denied/);
+      }
+    } finally {
+      chmodSync(locked, 0o600);
+      chmodSync(lockedFolder, 0o700);
+    }
+  });
+
+  it("puts an export into the folder that the path names", async () => {
+    const slash = await call("export", { code: "cube(1);", path: "into/", title: "Peg" });
+    expect(textOf(slash)).toContain(`to ${join(outDir, "into", "Peg.stl")} `);
+    const existing = await call("export", { code: "cube(1);", path: join(outDir, "into"), format: "3mf", title: "Peg" });
+    expect(textOf(existing)).toContain(`to ${join(outDir, "into", "Peg.3mf")} `);
+    // "." and ".." are folders too, also when the folder is not there yet.
+    expect(textOf(await call("export", { code: "cube(1);", path: "fresh/.", title: "Peg" }))).toContain(`to ${join(outDir, "fresh", "Peg.stl")} `);
+    expect(textOf(await call("export", { code: "cube(1);", path: "fresh/sub/..", title: "Pin" }))).toContain(`to ${join(outDir, "fresh", "Pin.stl")} `);
+    // A dot in a folder's name is not a format.
+    mkdirSync(join(outDir, "v1.2"));
+    expect(textOf(await call("export", { code: "cube(1);", path: "v1.2", title: "Peg" }))).toContain(`to ${join(outDir, "v1.2", "Peg.stl")} `);
+    expect(readdirSync(outDir).filter((name) => name.startsWith("."))).toEqual([]);
+  });
+
+  it("names a model after the comment on its first line, and not after code", async () => {
+    const exported = async (code: string) => /to (.+) \(/.exec(textOf(await call("export", { code })))?.[1].slice(outDir.length + 1);
+    expect(await exported("// Cable clip\ncube(1);")).toBe("Cable-clip.stl");
+    expect(await exported("//\ncube([1, 2, 3]);")).toMatch(/^Model(-\d+)?\.stl$/);
+  });
+
+  it("gives exports names that are not hidden, and not a device on Windows", async () => {
+    const exported = async (args: Record<string, unknown>) => /to (.+) \(/.exec(textOf(await call("export", { code: "cube(1);", ...args })))?.[1].slice(outDir.length + 1);
+    expect(await exported({ title: ".." })).toMatch(/^model(-\d+)?\.stl$/i);
+    expect(await exported({ title: ".plan." })).toBe("plan.stl");
+    expect(await exported({ title: "CON" })).toBe("CON_.stl");
+    expect(await exported({ title: "aux.v2" })).toBe("aux_.v2.stl");
+    expect(await exported({ title: "console" })).toBe("console.stl");
+    expect(await exported({ path: "dotted." })).toBe("dotted.stl");
+  });
+
+  it("allows inline images and files of exactly the limit", () => {
+    const file = (bytes: number) => ({
+      content: [{ type: "resource" as const, resource: { uri: "file:///part.stl", mimeType: "model/stl", blob: Buffer.alloc(bytes).toString("base64") } }],
+    });
+    for (const bytes of [MAX_INLINE_BYTES - 2, MAX_INLINE_BYTES - 1, MAX_INLINE_BYTES]) expect(enforceInlineLimit(file(bytes)).isError).toBeFalsy();
+    expect(enforceInlineLimit(file(MAX_INLINE_BYTES + 1)).isError).toBe(true);
   });
 
   it("validate reports assert failures and echo output", async () => {

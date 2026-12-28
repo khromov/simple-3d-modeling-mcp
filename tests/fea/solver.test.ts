@@ -97,6 +97,19 @@ describe("against beam theory", () => {
     expect(clamped.summary.maxDeflection.value).toBeLessThan(0.4 * theory);
   });
 
+  it("settles when the part lifts off a resting support completely", () => {
+    // Held at the left end, lying on something near the right end and pulled up there: the same as held alone.
+    const beam = box([0, 0, 0], [100, 20, 10]);
+    const held = { kind: "fixed" as const, region: patch([0, 0, 0], [0, 0, 10], [0, 20, 0]) };
+    const lying = { kind: "resting" as const, region: patch([80, 0, 0], [0, 20, 0], [20, 0, 0]) };
+    const run = (supports: (typeof held | typeof lying)[]) =>
+      solveModel(beam, model({ maxCells: 1000, supports, loads: [{ region: patch([100, 0, 0], [0, 20, 0], [0, 0, 10]), force: [0, 0, 10] }] })).summary;
+    const alone = run([held]), both = run([held, lying]);
+    expect(both.maxDeflection.value).toBeCloseTo(alone.maxDeflection.value, 5);
+    expect(both.grid.residual).toBeLessThan(1e-4);
+    expect(both.warnings).toEqual(alone.warnings);
+  });
+
   it("sags under its own weight", () => {
     const [l, w, h] = [150, 20, 4], line = 1.2e-6 * 9.80665 * w * h; // N/mm
     const r = solveModel(box([0, 0, 0], [l, w, h]), model({ ownWeight: true, supports: [{ kind: "fixed", region: patch([0, 0, 0], [0, 0, h], [0, w, 0]) }] }));
@@ -259,6 +272,17 @@ describe("setups that need attention", () => {
     expect(r.summary.warnings.join()).toMatch(/33% of the model is not connected/);
     expect(valueAt(r.field, r.field.stress, [70, 10, 10])).toBe(0);
     expect(() => solveModel(loose, model({ maxCells: 2000, supports: [fixed], loads: [{ region: patch([60, 0, 10], [20, 0, 0], [0, 20, 0]), force: [0, 0, -5] }] }))).toThrow(/not connected to any support/);
+  });
+
+  it("says so when a load is on a face that the print leaves open", () => {
+    // Walls only: no top, no bottom, nothing inside. A finer grid would not put plastic under the load.
+    const open = { print: { ...SOLID, walls: 1, topBottomLayers: 0, infill: 0 }, infillStiffness: 0, maxCells: 2000 };
+    const fixed = { kind: "fixed" as const, region: patch([0, 0, 0], [0, 0, 10], [0, 20, 0]) };
+    expect(() => solveModel(block, model({ ...open, supports: [fixed], loads: [{ region: patch([0, 0, 10], [40, 0, 0], [0, 20, 0]), force: [0, 0, -5] }] })))
+      .toThrow(/face that the print leaves open: with 0 top\/bottom layers and 0% infill/);
+    // On the wall it is carried.
+    const onWall = solveModel(block, model({ ...open, supports: [fixed], loads: [{ region: patch([40, 0, 0], [0, 20, 0], [0, 0, 10]), force: [0, 0, -5] }] }));
+    expect(balance(onWall)).toBeLessThan(1e-3);
   });
 
   it("puts small patches exactly where they are, also inside one cell", () => {

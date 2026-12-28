@@ -25,11 +25,10 @@ function clean(value: string | undefined): string | undefined {
   return v;
 }
 
-function parseBool(value: string | undefined, fallback: boolean): boolean {
-  if (value === undefined) return fallback;
+function parseBool(value: string): boolean | undefined {
   if (/^(1|true|yes|on)$/i.test(value)) return true;
   if (/^(0|false|no|off)$/i.test(value)) return false;
-  return fallback;
+  return undefined;
 }
 
 export function defaultOutputDir(): string {
@@ -57,12 +56,13 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): { config: Serv
     else warnings.push(`Ignoring OPENSCAD_OUTPUT_DIR="${out}" (must be an absolute path).`);
   }
 
-  return {
-    config: {
-      timeoutMs,
-      outputDir,
-      autoOpenViewer: parseBool(clean(env.OPENSCAD_AUTO_OPEN_VIEWER), true),
-    },
-    warnings,
-  };
+  let autoOpenViewer = true;
+  const open = clean(env.OPENSCAD_AUTO_OPEN_VIEWER);
+  if (open) {
+    const on = parseBool(open);
+    if (on === undefined) warnings.push(`Ignoring OPENSCAD_AUTO_OPEN_VIEWER="${open}" (expected true or false).`);
+    else autoOpenViewer = on;
+  }
+
+  return { config: { timeoutMs, outputDir, autoOpenViewer }, warnings };
 }

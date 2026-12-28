@@ -3,10 +3,10 @@
  * cache, the preview renderer and the browser viewer.
  */
 
-import { existsSync, statSync } from "node:fs";
+import { statSync, type Stats } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { platform } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { McpServer, type CallToolResult } from "tmcp";
 import { JsonSchemaAdapter } from "tmcp/adapter";
@@ -113,6 +113,9 @@ const titleSchema = z.string().max(80).optional().describe("Short name for this 
 
 const viewEnum = z.enum(["front", "back", "right", "left", "top", "bottom", "perspective", "iso"]);
 
+/** A coordinate, within the bounds of the force test's (src/lab/setup.ts). Far beyond them a 32-bit float is Infinity. */
+const mm = z.number().min(-10_000).max(10_000);
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -153,7 +156,8 @@ export function enforceInlineLimit(result: ToolResult): ToolResult {
       : item.type === "resource" && "blob" in item.resource ? item.resource.blob
       : undefined;
     if (base64 === undefined) continue;
-    const bytes = Math.floor((base64.length * 3) / 4);
+    const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+    const bytes = Math.floor((base64.length * 3) / 4) - padding;
     if (bytes <= MAX_INLINE_BYTES) continue;
     const advice =
       item.type === "image" ? "Use a smaller width/height (or fewer frames for render_turntable)." : "Export without embed and use the file on disk.";
@@ -197,7 +201,8 @@ function seeThrough(mesh: Mesh): Mesh {
 
 function defaultTitle(src: PreparedSource): string {
   if (src.path) return basename(src.path, extname(src.path));
-  const first = src.code.trimStart().match(/^\/\/\s*(.+)/);
+  // The comment that the code starts with, when it says something on its first line.
+  const first = src.code.trimStart().match(/^\/\/[ \t]*(\S.*)/);
   return first ? first[1].trim().slice(0, 60) : "Model";
 }
 
@@ -210,19 +215,71 @@ function summary(model: Model, cached: boolean, extra: string[] = []): string {
   return parts.join("\n\n");
 }
 
-function uniquePath(path: string): string {
-  if (!existsSync(path)) return path;
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A file tool's work on disk. What the file system refuses (a file in the way of a folder, no permission,
+ * a full disk) is for the caller to put right, so it is reported as it is and not as an internal error.
+ */
+async function onDisk<T>(action: "read" | "write", path: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (typeof code !== "string" || !/^E[A-Z0-9]+$/.test(code)) throw e;
+    throw new UserError(`Could not ${action} ${path}: ${(e as Error).message}`);
+  }
+}
+
+/**
+ * Writes a file that is not there yet. False when the name is taken, also by a link that points nowhere:
+ * to existsSync() there is no such file, but writing would follow the link.
+ */
+async function writeNew(path: string, data: string | Uint8Array): Promise<boolean> {
+  try {
+    await writeFile(path, data, { flag: "wx" });
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw e;
+  }
+}
+
+/** Writes to `path`, or else to the first numbered name beside it that is free. Returns the name it used. */
+async function writeUnique(path: string, data: Uint8Array): Promise<string> {
   const ext = extname(path);
   const stem = path.slice(0, path.length - ext.length);
-  for (let i = 1; i < 10_000; i++) {
-    const candidate = `${stem}-${i}${ext}`;
-    if (!existsSync(candidate)) return candidate;
+  for (let i = 0; i < 10_000; i++) {
+    const candidate = i === 0 ? path : `${stem}-${i}${ext}`;
+    if (await writeNew(candidate, data)) return candidate;
   }
   throw new UserError(`Could not find a free file name for ${path}`);
 }
 
+/** Windows opens these as devices, whatever comes after the first dot: "CON.stl" is the console. */
+const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i;
+
+/** A file name from a model's title. Dots at either end go: no hidden files, and no "name..stl". */
 function sanitizeName(name: string): string {
-  return name.replace(/[^A-Za-z0-9 _.-]+/g, "").trim().replace(/\s+/g, "-").slice(0, 80) || "model";
+  const clean = name.replace(/[^A-Za-z0-9 _.-]+/g, "").trim().replace(/\s+/g, "-").slice(0, 80).replace(/^\.+|\.+$/g, "");
+  return clean.replace(DEVICE_NAME, "$1_") || "model";
+}
+
+/** Objects are told apart by their names, in the report and in the viewer: a second "Pin" becomes "Pin 2". */
+function numberDuplicates(names: string[]): string[] {
+  const used = new Set<string>();
+  return names.map((name) => {
+    let unique = name;
+    for (let n = 2; used.has(unique); n++) unique = `${name} ${n}`;
+    used.add(unique);
+    return unique;
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -491,14 +548,14 @@ export function createServer(opts: CreateServerOptions): AppServer {
       name: "export",
       title: "Export model file",
       description:
-        "Export the model to a file on disk (STL, 3MF with colours, OBJ, OFF; DXF/SVG for 2D designs). Writes to `path`, or to the default output folder, and never overwrites unless overwrite=true.",
+        "Export the model to a file on disk (STL, 3MF with colours, OBJ, OFF; DXF/SVG for 2D designs; CSG). Writes to `path`, or to the default output folder, and never overwrites unless overwrite=true.",
       schema: z.object({
         ...sourceShape,
         format: z.enum(EXPORT_FORMATS).optional().describe("File format (default: taken from `path`'s extension, else stl). 3mf keeps color() colours."),
         path: z
           .string()
           .optional()
-          .describe("Output file: absolute path (\"~/\" allowed) or a file name inside the default output folder. Default: <title or model>.<format>"),
+          .describe("Output file: absolute path (\"~/\" allowed) or a file name inside the default output folder. Default: <title or model>.<format>, also inside a folder given here (one that exists, or a path ending in \"/\")."),
         overwrite: z.boolean().optional().describe("Replace an existing file (default false: a numbered name is used instead)"),
         params: paramsSchema,
         title: z.string().max(80).optional().describe("Model name, used for the default file name and 3MF metadata"),
@@ -509,7 +566,12 @@ export function createServer(opts: CreateServerOptions): AppServer {
     handle(async (args) => {
       const src = prepareSource(args);
 
-      let target = args.path ? expandHome(args.path.trim()) : undefined;
+      const given = args.path ? expandHome(args.path.trim()) : "";
+      const givenFull = given ? resolve(isAbsolute(given) ? given : join(opts.outputDir, given)) : "";
+      // A folder, by the slash at its end or because it is one already: the file goes into it under its default name.
+      // So is "." and "..", also before the export folder exists.
+      const intoFolder = given !== "" && (given.endsWith("/") || given.endsWith(sep) || /(^|[\\/])\.\.?$/.test(given) || isFolder(givenFull));
+      let target = given && !intoFolder ? givenFull : undefined;
       const pathExt = target ? extname(target).slice(1).toLowerCase() : "";
       const format = (args.format ?? (pathExt || "stl")).toLowerCase();
       if (!(EXPORT_FORMATS as readonly string[]).includes(format)) {
@@ -519,10 +581,9 @@ export function createServer(opts: CreateServerOptions): AppServer {
         throw new UserError(`The path ends in .${pathExt} but format is ${format}. Make them match.`);
       }
       const name = sanitizeName(args.title ?? defaultTitle(src));
-      if (!target) target = join(opts.outputDir, `${name}.${format}`);
-      else if (!pathExt) target = `${target}.${format}`;
-      if (!isAbsolute(target)) target = join(opts.outputDir, target);
-      target = resolve(target);
+      if (!target) target = join(intoFolder ? givenFull : opts.outputDir, `${name}.${format}`);
+      // "part." is the file "part", not "part..stl".
+      else if (!pathExt) target = join(dirname(target), `${basename(target).replace(/\.+$/, "") || name}.${format}`);
 
       let bytes: Uint8Array;
       let model: Model | undefined;
@@ -550,9 +611,13 @@ export function createServer(opts: CreateServerOptions): AppServer {
         log = r.log;
       }
 
-      if (existsSync(target) && !args.overwrite) target = uniquePath(target);
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, bytes);
+      const wanted = target;
+      target = await onDisk("write", wanted, async () => {
+        await mkdir(dirname(wanted), { recursive: true });
+        if (!args.overwrite) return writeUnique(wanted, bytes);
+        await writeFile(wanted, bytes);
+        return wanted;
+      });
 
       const size = bytes.length >= 1024 * 1024 ? `${(bytes.length / 1024 / 1024).toFixed(1)} MB` : `${(bytes.length / 1024).toFixed(1)} KB`;
       const lines = [`Exported ${format.toUpperCase()} to ${target} (${size}).`];
@@ -589,7 +654,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
               name: z.string().min(1).max(40).describe('What it is, e.g. "Phone"'),
               ...sourceShape,
               params: paramsSchema,
-              position: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Where its origin goes, in the model's coordinates, mm (default [0, 0, 0])"),
+              position: z.tuple([mm, mm, mm]).optional().describe("Where its origin goes, in the model's coordinates, mm (default [0, 0, 0])"),
               rotation: z.tuple([z.number(), z.number(), z.number()]).optional().describe("Turned first, in degrees like OpenSCAD's rotate([x, y, z])"),
               color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional().describe('For parts without color(), e.g. "#303338"'),
               weight_g: z.number().min(0.1).max(100_000).optional().describe("Real weight in grams, e.g. 185 for a phone. Default: as if printed like the model."),
@@ -629,6 +694,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
           held: o.moves_with_model ?? true,
         });
       }
+      for (const [i, name] of numberDuplicates(objects.map((o) => o.name)).entries()) objects[i].name = name;
       viewer.setObjects(version, objects);
       const report = await describeObjects(version);
       const viewerUrl = await startViewer();
@@ -684,7 +750,6 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const viewerUrl = await startViewer();
       const setup = viewer.lab.setup(version.version);
       const print = changePrint(setup.print, args.print);
-      if (args.print) viewer.lab.setSetup(version.version, { ...setup, print });
 
       const held = version.objects.filter((o) => o.held), loose = version.objects.filter((o) => !o.held);
       const rotation = args.rotation as Vec3 | undefined;
@@ -697,6 +762,12 @@ export function createServer(opts: CreateServerOptions): AppServer {
         model.mesh, model.key, print, run,
         held.map((o) => ({ key: o.key, mesh: o.mesh, mass: massOf(o, print) })),
       );
+      // Only now: a test that could not run leaves the setup that the viewer shows as it was. Read again,
+      // because the user may have changed it in the viewer while the test ran.
+      if (args.print) {
+        const now = viewer.lab.setup(version.version);
+        viewer.lab.setSetup(version.version, { ...now, print: changePrint(now.print, args.print) });
+      }
 
       const lines = [
         report,
@@ -953,14 +1024,15 @@ export function createServer(opts: CreateServerOptions): AppServer {
     },
     handle(async ({ path }) => {
       const full = resolveScadPath(path);
-      let size: number;
+      let found: Stats;
       try {
-        size = statSync(full).size;
+        found = statSync(full);
       } catch {
         throw new UserError(`File not found: ${full}`);
       }
-      if (size > 2 * 1024 * 1024) throw new UserError(`${full} is too large to read (${size} bytes).`);
-      return { content: [text(await readFile(full, "utf8"))] };
+      if (!found.isFile()) throw new UserError(`${full} is ${found.isDirectory() ? "a folder, not a file" : "not a regular file"}.`);
+      if (found.size > 2 * 1024 * 1024) throw new UserError(`${full} is too large to read (${found.size} bytes).`);
+      return { content: [text(await onDisk("read", full, () => readFile(full, "utf8")))] };
     }),
   );
 
@@ -981,12 +1053,16 @@ export function createServer(opts: CreateServerOptions): AppServer {
       let target = expandHome(path.trim());
       if (!isAbsolute(target)) target = join(opts.outputDir, target);
       if (extname(target).toLowerCase() !== ".scad") throw new UserError("The path must end in .scad");
-      target = resolve(target);
-      if (existsSync(target) && !overwrite) {
-        throw new UserError(`${target} already exists. Pass overwrite: true to replace it, or choose another name.`);
-      }
-      await mkdir(dirname(target), { recursive: true });
-      await writeFile(target, code, "utf8");
+      const file = resolve(target);
+      if (isFolder(file)) throw new UserError(`${file} is a folder, not a file.`);
+      const saved = await onDisk("write", file, async () => {
+        await mkdir(dirname(file), { recursive: true });
+        if (!overwrite) return writeNew(file, code);
+        await writeFile(file, code, "utf8");
+        return true;
+      });
+      if (!saved) throw new UserError(`${file} already exists. Pass overwrite: true to replace it, or choose another name.`);
+      target = file;
       return { content: [text(`Saved ${Buffer.byteLength(code)} bytes to ${target}. Render it with file: "${target}".`)] };
     }),
   );

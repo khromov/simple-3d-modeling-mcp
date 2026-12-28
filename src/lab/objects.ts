@@ -45,7 +45,9 @@ export function placeMesh(mesh: Mesh, position: Vec3, rotation: Vec3, color: str
   const [r, g, b] = [1, 3, 5].map((k) => parseInt(color.slice(k, k + 2), 16));
   const colors = mesh.colors ? mesh.colors.slice() : new Uint8Array(triangles * 4);
   for (let t = 0; t < triangles * 4; t += 4) {
-    if (!mesh.colors || isDefaultColor(colors[t], colors[t + 1], colors[t + 2])) colors.set([r, g, b, 255], t);
+    // A face without a colour of its own can still be see-through: color(alpha = 0.3).
+    if (!mesh.colors) colors.set([r, g, b, 255], t);
+    else if (isDefaultColor(colors[t], colors[t + 1], colors[t + 2])) colors.set([r, g, b], t);
   }
   return { positions, indices: mesh.indices, colors };
 }

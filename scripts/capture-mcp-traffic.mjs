@@ -337,6 +337,7 @@ async function mainSession(s, rec, { browser }) {
   await call("3mf with title", "export", { code: 'color("red") cube(10);', format: "3mf", title: "Red cube" });
   await call("3mf again (numbered name)", "export", { code: 'color("red") cube(10);', format: "3mf", title: "Red cube" });
   await call("stl inferred from path, embedded", "export", { code: "cube(2);", path: "nested/part.stl", embed: true });
+  await call("into a folder", "export", { code: "cube(2);", path: "nested/", title: "in folder" });
   await call("obj", "export", { code: "cube(2);", format: "obj", title: "obj part" });
   await call("format/path mismatch", "export", { code: "cube(1);", path: "x.3mf", format: "stl" }, "isError");
   await call("off with colours", "export", { code: 'color("teal") sphere(d=10, $fn=24);', format: "off", title: "ball" });

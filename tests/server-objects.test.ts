@@ -5,6 +5,8 @@ import { InMemoryTransport, type Session } from "@tmcp/transport-in-memory";
 import type { CallToolResult } from "tmcp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WasmEngine } from "../src/engine/wasm-engine.js";
+import { DEFAULT_FACE_COLOR } from "../src/geometry/mesh.js";
+import { placeMesh } from "../src/lab/objects.js";
 import { PhysicsService } from "../src/physics/physics-service.js";
 import { decodePng } from "../src/rendering/png.js";
 import { createServer, type AppServer } from "../src/server.js";
@@ -12,6 +14,17 @@ import { createServer, type AppServer } from "../src/server.js";
 type Result = CallToolResult<undefined>;
 const textOf = (r: Result) => (r.content ?? []).filter((c) => c.type === "text").map((c) => (c as { text: string }).text).join("\n");
 const imageOf = (r: Result) => Buffer.from(((r.content ?? []).find((c) => c.type === "image") as { data: string }).data, "base64");
+
+describe("placeMesh", () => {
+  it("paints faces without a colour, and keeps how see-through they are", () => {
+    const triangle = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2, 0, 1, 2, 0, 1, 2]) };
+    const [r, g, b] = DEFAULT_FACE_COLOR;
+    // As OpenSCAD writes them: no colour, no colour with color(alpha = 0.3), and red.
+    const colors = new Uint8Array([r, g, b, 255, r, g, b, 76, 255, 0, 0, 128]);
+    expect([...placeMesh({ ...triangle, colors }, [0, 0, 0], [0, 0, 0], "#102030").colors!]).toEqual([16, 32, 48, 255, 16, 32, 48, 76, 255, 0, 0, 128]);
+    expect([...placeMesh(triangle, [0, 0, 0], [0, 0, 0], "#102030").colors!].slice(0, 4)).toEqual([16, 32, 48, 255]);
+  });
+});
 
 describe("show_with_model", () => {
   const outDir = mkdtempSync(join(tmpdir(), "s3d-objects-"));
@@ -157,6 +170,25 @@ describe("show_with_model", () => {
     // Held by the model it is no problem: the table only sees the two as one.
     const held = await call("show_with_model", { objects: [{ ...wire, moves_with_model: true }], width: 64, height: 64 });
     expect(textOf(held)).toMatch(/- Wire: .* · moves with the model · fits: does not cut into the model$/m);
+  });
+
+  it("tells objects with the same name apart", async () => {
+    await call("render", { code: "cube([40, 40, 2]);", title: "Plate", width: 64, height: 64 });
+    const pin = (x: number, name = "Pin") => ({ name, code: "cylinder(d = 3, h = 10, $fn = 12);", position: [x, 10, 2] });
+    const r = await call("show_with_model", { objects: [pin(10), pin(20, "Pin 2"), pin(30), pin(35, " Pin ")], width: 64, height: 64 });
+    expect(textOf(r).match(/^- [^:]+/gm)).toEqual(["- Pin", "- Pin 2", "- Pin 3", "- Pin 4"]);
+    expect(app.viewer.state.latest!.objects.map((o) => o.name)).toEqual(["Pin", "Pin 2", "Pin 3", "Pin 4"]);
+    await call("show_with_model", { objects: [] });
+  });
+
+  it("refuses a position that is out of this world", async () => {
+    await call("render", { code: "cube(20);", title: "Block", width: 64, height: 64 });
+    const far = await call("show_with_model", { objects: [{ name: "Far", code: "cube(5);", position: [1e39, 0, 0] }], width: 64, height: 64 });
+    expect(far.isError).toBe(true);
+    expect(app.viewer.state.latest!.objects).toEqual([]);
+    const near = await call("show_with_model", { objects: [{ name: "Near", code: "cube(5);", position: [-10_000, 0, 10_000] }], width: 64, height: 64 });
+    expect(near.isError).toBeFalsy();
+    await call("show_with_model", { objects: [] });
   });
 
   it("changes nothing when one of the objects is broken", async () => {

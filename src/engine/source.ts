@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, extname, isAbsolute, join, posix, resolve } from "node:path";
+import { dirname, extname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { UserError } from "../errors.js";
 import type { EngineLog, PreparedSource, SourceFile } from "./types.js";
 import { MAIN_VFS_PATH, toVfsPath } from "./vfs.js";
@@ -53,13 +53,21 @@ export function prepareSource(input: SourceInput, missing: string[] = []): Prepa
   if (hasFile) {
     path = resolveScadPath(input.file!);
     let size: number;
+    let isFile: boolean;
     try {
-      size = statSync(path).size;
+      const stat = statSync(path);
+      size = stat.size;
+      isFile = stat.isFile();
     } catch {
       throw new UserError(`File not found: ${path}`);
     }
+    if (!isFile) throw new UserError(`${path} is a folder, not a .scad file.`);
     if (size > MAX_MAIN_BYTES) throw new UserError(`${path} is too large (${size} bytes).`);
-    code = readFileSync(path, "utf8");
+    try {
+      code = readFileSync(path, "utf8");
+    } catch (e) {
+      throw new UserError(`Could not read ${path}: ${(e as Error).message}`); // no permission, mostly
+    }
   } else {
     code = input.code!;
   }
@@ -72,8 +80,30 @@ export function prepareSource(input: SourceInput, missing: string[] = []): Prepa
 }
 
 const INCLUDE_RE = /\b(?:include|use)\s*<([^>\n]+)>/g;
-/** The first string in a call. A name that comes from elsewhere is left to evaluateSource(). */
-const FILE_ARG_RE = /\b(?:import|surface)\s*\([^()"]*"([^"\n]+)"/g;
+/**
+ * The first string in a call, in code that {@link codeOnly} has blanked: what is before it in the call, and
+ * the string. A name that comes from elsewhere is left to evaluateSource().
+ */
+const FILE_ARG_RE = /\b(?:import|surface)\s*\(([^()"]*)"([^"\n]+)"/g;
+/** The name of the argument that a string is the value of, at the end of what is before the string. */
+const ARG_NAME_RE = /([A-Za-z_$][\w$]*)\s*=\s*$/;
+/** What is not code: a comment, a string, or the file that include or use names (in <a//b.scad> no comment starts). */
+const NOT_CODE_RE = /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"?|\b(?:include|use)\s*<[^>\n]*>?/g;
+
+const blank = (text: string) => text.replace(/[^\n]/g, " ");
+
+/**
+ * The code with its comments and the insides of its strings blanked out, and all else where it was. An
+ * import() that is commented out, or that a string quotes, names no file that the model asks for.
+ */
+export function codeOnly(code: string): string {
+  return code.replace(NOT_CODE_RE, (found) =>
+    found[0] === "/" ? blank(found)
+    : found[0] === '"' && found.length > 1 ? `"${blank(found.slice(1, -1))}"`
+    : found,
+  );
+}
+
 /** What OpenSCAD says when there is no file where it looks: each format has words of its own. */
 const MISSING_RE =
   /(?:Can't open (?:import |DXF )?file|Could not read file|The file|OFF File line 0, File error line '' importing file) '(.+?)'(?:, import\(\)|\.$|!? in file | couldn't be opened)/;
@@ -94,6 +124,23 @@ function hostPath(ref: string, folder: Folder): string | undefined {
   return folder.host === undefined ? undefined : resolve(folder.host, expanded);
 }
 
+/**
+ * True for a hidden file: its name, or a folder on the way to it, starts with a dot. Keys, tokens and
+ * settings are kept there (~/.ssh, ~/.aws, .env), and import() of a JSON file hands what is in it to
+ * whoever wrote the model. The way starts at the folder of the main file, so a project that is itself
+ * in a hidden folder works; inline code has no folder, so there it is the whole path.
+ */
+export function isHiddenFile(path: string, mainFolder: string | undefined): boolean {
+  const way = mainFolder === undefined ? path : relative(mainFolder, path);
+  return way.split(/[\\/]/).some((part) => part.startsWith(".") && part !== "." && part !== "..");
+}
+
+const hiddenFile = (path: string, inline: boolean) =>
+  new UserError(
+    `${path} is a hidden file: its name, or a folder on the way to it, starts with a dot. A model cannot include or import hidden files.` +
+      (inline ? " If the project itself is in a hidden folder, render its .scad file with `file`." : ""),
+  );
+
 const folderOf = (mainPath: string | undefined): Folder =>
   mainPath ? { host: dirname(mainPath), vfs: posix.dirname(toVfsPath(mainPath)) } : { vfs: posix.dirname(MAIN_VFS_PATH) };
 
@@ -105,11 +152,14 @@ const folderOf = (mainPath: string | undefined): Folder =>
  *
  * Each file is mounted exactly where OpenSCAD looks for it. It runs as on
  * Linux, so to it import("C:/parts/a.stl") is a relative path.
+ *
+ * A hidden file is refused, see {@link isHiddenFile}.
  */
 export function collectDependencies(code: string, mainPath?: string, missing: string[] = []): SourceFile[] {
   const out: SourceFile[] = [];
   const mounted = new Set<string>(mainPath ? [toVfsPath(mainPath)] : []);
   const read = new Map<string, Uint8Array | undefined>();
+  const mainFolder = mainPath ? dirname(mainPath) : undefined;
   let total = 0;
 
   const readHost = (path: string): Uint8Array | undefined => {
@@ -119,6 +169,7 @@ export function collectDependencies(code: string, mainPath?: string, missing: st
     try {
       const st = statSync(path);
       if (!st.isFile()) return undefined;
+      if (isHiddenFile(path, mainFolder)) throw hiddenFile(path, mainFolder === undefined);
       total += st.size;
       if (total <= MAX_DEP_BYTES) data = readFileSync(path);
       else throw tooMuch();
@@ -142,21 +193,26 @@ export function collectDependencies(code: string, mainPath?: string, missing: st
   };
 
   /** Mounts the file that import() in a file of `folder` means by `name`. */
-  const mountImport = (name: string, folder: Folder): boolean => {
+  const mountImport = (name: string, folder: Folder): void => {
     const path = hostPath(name, folder);
-    return path !== undefined && mount(path, name.startsWith("/") ? posix.normalize(name) : posix.join(folder.vfs, name)) !== undefined;
+    if (path !== undefined) mount(path, name.startsWith("/") ? posix.normalize(name) : posix.join(folder.vfs, name));
   };
 
   const main = folderOf(mainPath);
   const folders = new Map<string, Folder>([[main.vfs, main]]);
 
   const visit = (text: string, folder: Folder) => {
-    for (const m of text.matchAll(FILE_ARG_RE)) {
-      const name = m[1].replace(/\\(.)/g, "$1"); // "C:\\parts"
-      // Next to the file that calls import(), or else next to the main file.
-      if (!mountImport(name, folder)) mountImport(name, main);
+    const bare = codeOnly(text);
+    for (const m of bare.matchAll(FILE_ARG_RE)) {
+      // import(layer = "top", file = name): that string is not the file.
+      const arg = ARG_NAME_RE.exec(m[1]);
+      if (arg && arg[1] !== "file") continue;
+      const end = m.index + m[0].length - 1;
+      const name = text.slice(end - m[2].length, end).replace(/\\(.)/g, "$1"); // "C:\\parts"
+      // OpenSCAD looks next to the file that calls import(), and nowhere else.
+      mountImport(name, folder);
     }
-    for (const m of text.matchAll(INCLUDE_RE)) {
+    for (const m of bare.matchAll(INCLUDE_RE)) {
       const path = hostPath(m[1].trim(), folder);
       if (!path || mounted.has(toVfsPath(path))) continue;
       const data = mount(path, toVfsPath(path)); // mountedCode() has OpenSCAD look there
@@ -176,7 +232,7 @@ export function collectDependencies(code: string, mainPath?: string, missing: st
       return name.startsWith("/") ? [] : [{ name, folder }];
     });
     if (tries.length === 0) mountImport(path, main);
-    else if (tries.filter((t) => mountImport(t.name, t.folder)).length === 0) for (const t of tries) mountImport(t.name, main);
+    else for (const t of tries) mountImport(t.name, t.folder);
   }
   return out;
 }
@@ -190,12 +246,17 @@ const tooMuch = () => new UserError(`Too many or too large referenced files (lim
 export function mountedCode(code: string, path: string | undefined, deps: SourceFile[]): string {
   const folder = folderOf(path);
   const known = new Set(deps.map((d) => d.path));
-  return code.replace(INCLUDE_RE, (match, raw: string) => {
-    const ref = raw.trim();
+  let out = "";
+  let done = 0;
+  for (const m of codeOnly(code).matchAll(INCLUDE_RE)) {
+    const ref = m[1].trim();
     const full = hostPath(ref, folder);
-    if (!full || !known.has(full) || posix.resolve(folder.vfs, ref) === toVfsPath(full)) return match;
-    return match.replace(raw, () => toVfsPath(full));
-  });
+    if (!full || !known.has(full) || posix.resolve(folder.vfs, ref) === toVfsPath(full)) continue;
+    const start = m.index + m[0].indexOf("<") + 1;
+    out += code.slice(done, start) + toVfsPath(full);
+    done = start + m[1].length;
+  }
+  return out + code.slice(done);
 }
 
 /**

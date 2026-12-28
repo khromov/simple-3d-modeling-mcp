@@ -158,9 +158,10 @@ function selectPoint(s: Surface, point: Vec3, radius?: number): FaceRegion {
     const side: Vec3 = [c * u[0] + sn * v[0], c * u[1] + sn * v[1], c * u[2] + sn * v[2]];
     return { n: side, d: dot(side, point) + apothem };
   });
-  // On a curved face, keep the prism from also reaching the far side.
+  // On a curved face, keep the prism from also reaching the far side: nothing deeper than the patch is wide,
+  // and nothing that looks the other way, which is all that keeps a patch off the back of a thin rod.
   prism.push({ n: [-n[0], -n[1], -n[2]], d: -dot(n, point) + radius + best });
-  const picked = face.map((t) => clip(s.corners(t), prism)).filter((p) => p !== null);
+  const picked = face.filter((t) => dot(s.normals[t], n) > 1e-6).map((t) => clip(s.corners(t), prism)).filter((p) => p !== null);
   if (picked.length === 0) throw new UserError(`The ${radius} mm spot at ${fmt(point)} lies beside the face nearest to it, ${best.toFixed(1)} mm away. Move it onto the model or make it larger.`);
   return region(picked);
 }

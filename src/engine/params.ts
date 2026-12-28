@@ -9,8 +9,8 @@ function literal(v: ParamValue, name: string): string {
     if (!Number.isFinite(v)) throw new UserError(`Parameter "${name}" must be a finite number`);
     return String(v);
   }
-  // JSON string escapes (\" \\ \n \uXXXX) are valid OpenSCAD string escapes.
-  if (typeof v === "string") return JSON.stringify(v);
+  // JSON string escapes (\" \\ \n \uXXXX) are valid OpenSCAD string escapes, all but \b and \f.
+  if (typeof v === "string") return JSON.stringify(v).replace(/\\(.)/g, (escape, ch: string) => (ch === "b" ? "\\u0008" : ch === "f" ? "\\u000c" : escape));
   if (Array.isArray(v)) return `[${v.map((x) => literal(x, name)).join(",")}]`;
   throw new UserError(`Parameter "${name}" has an unsupported type`);
 }
@@ -33,6 +33,7 @@ export function paramAssignments(params: Params | undefined): string[] {
 
 /** Deterministic serialisation for cache keys. */
 export function stableParams(params: Params | undefined): string {
-  if (!params) return "";
-  return JSON.stringify(Object.keys(params).sort().map((k) => [k, params[k]]));
+  const names = Object.keys(params ?? {}).sort();
+  if (!params || names.length === 0) return "";
+  return JSON.stringify(names.map((k) => [k, params[k]]));
 }

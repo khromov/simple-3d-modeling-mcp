@@ -4,7 +4,7 @@ import { bendScale, BREAKS_COLOR, loadColor, loadScale } from "../../src/lab/col
 import { Lab, type LabMessage } from "../../src/lab/lab.js";
 import { fieldMesh, renderStressPng } from "../../src/lab/picture.js";
 import { describeResult, describeSetup, verdict } from "../../src/lab/report.js";
-import { defaultSetup, parseWith, selectorSchema, setupSchema } from "../../src/lab/setup.js";
+import { changePrint, defaultSetup, parseWith, selectorSchema, setupSchema } from "../../src/lab/setup.js";
 import type { Vec3 } from "../../src/lab/types.js";
 import { decodePng } from "../../src/rendering/png.js";
 import { parseView } from "../../src/rendering/camera.js";
@@ -33,6 +33,17 @@ describe("Lab", () => {
     expect(lab.setup(3).temperature).toBe(40);
     expect(lab.setup(1).temperature).toBe(23);
     expect(sent).toEqual([{ type: "stress-setup", version: 2, setup: edited }]);
+  });
+
+  it("does not take a setup that is saved unchanged for the last one edited", () => {
+    lab.setSetup(1, { ...defaultSetup(), temperature: 25 });
+    lab.setSetup(2, { ...defaultSetup(), temperature: 40 });
+    lab.setSetup(1, structuredClone(lab.setup(1)));
+    expect(lab.setup(3).temperature).toBe(40);
+    // Nor does running the defaults count as having set something up.
+    const untouched = new Lab(runner);
+    untouched.setSetup(1, structuredClone(untouched.setup(1)));
+    expect(untouched.hasEditedSetup).toBe(false);
   });
 
   it("reports progress and the result", async () => {
@@ -81,6 +92,15 @@ describe("Lab", () => {
     expect(lab.status(1)).toEqual({ state: "failed", message: "Nothing holds the part." });
   });
 
+  it("checks that a setup fits the model and loads it", () => {
+    const pull = { at: { side: "top" as const }, force: [0, 0, 5] as Vec3 };
+    expect(() => lab.check(model(1), { ...defaultSetup(), loads: [pull] })).not.toThrow();
+    expect(() => lab.check(model(1), { ...defaultSetup(), loads: [{ ...pull, at: { point: [0, 0, 900] } }] })).toThrow(/away from the model/);
+    // A load of zero and no weight: the solver would refuse it, after it had replaced the setup on screen.
+    expect(() => lab.check(model(1), { ...defaultSetup(), ownWeight: false, loads: [{ ...pull, force: [0, 0, 0] }] })).toThrow(/every load is zero/);
+    expect(() => lab.check(model(1), { ...defaultSetup(), ownWeight: true, loads: [{ ...pull, force: [0, 0, 0] }] })).not.toThrow();
+  });
+
   it("refuses 2D designs", async () => {
     await expect(lab.run(model(1, true))).rejects.toThrow(/2D design/);
   });
@@ -107,6 +127,21 @@ describe("setup validation", () => {
 
   it("rejects a selector that mixes two kinds", () => {
     expect(() => parseWith(selectorSchema, { side: "top", point: [0, 0, 0] })).toThrow(UserError);
+  });
+
+  it("keeps the print settings that a change leaves out, custom numbers too", () => {
+    const petg = changePrint(defaultSetup().print, { material: "petg", custom: { strength: 45, modulus: 1900 } });
+    expect(petg).toMatchObject({ material: "petg", infill: 15, custom: { strength: 45, modulus: 1900 } });
+    // More numbers for the same plastic, whether it is named again or not.
+    expect(changePrint(petg, { custom: { density: 1.3 } }).custom).toEqual({ strength: 45, modulus: 1900, density: 1.3 });
+    expect(changePrint(petg, { material: "petg", infill: 40 })).toMatchObject({ infill: 40, custom: { strength: 45, modulus: 1900 } });
+    expect(changePrint(petg, { material: "petg", custom: { strength: 50 } }).custom).toEqual({ strength: 50, modulus: 1900 });
+    // They go with an empty set, and with another plastic: its numbers are not the old one's.
+    expect(changePrint(petg, { custom: {} })).not.toHaveProperty("custom");
+    expect(changePrint(petg, { material: "pla" })).not.toHaveProperty("custom");
+    expect(changePrint(petg, { material: "pla", custom: { density: 1.2 } }).custom).toEqual({ density: 1.2 });
+    // "custom" is made of the caller's own numbers, so it takes them along.
+    expect(changePrint(petg, { material: "custom" }).custom).toEqual({ strength: 45, modulus: 1900 });
   });
 });
 
@@ -166,6 +201,10 @@ describe("result picture and text", () => {
     expect(verdict(summary).word).toBe("Strong enough");
     expect(verdict({ ...summary, warm: { temperature: 60 } })).toMatchObject({ word: "Holds when cool", level: "warn" });
     expect(verdict({ ...summary, warm: { temperature: 60 }, safetyFactor: { value: 0.5, at: [0, 0, 0] }, safetyElsewhere: { value: 0.5, at: [0, 0, 0] } }).word).toBe("Breaks");
+    // Also where one uncertain spot is weak and the rest of the part is called strong.
+    const corner = verdict({ ...summary, warm: { temperature: 45 }, peakAt: "inner corner", safetyFactor: { value: 1.5, at: [5, 0, 4] }, safetyElsewhere: { value: 3, at: [0, 0, 0] } });
+    expect(corner).toMatchObject({ word: "Weak spot", level: "warn" });
+    expect(corner.text).toContain("The rest of the part holds 3.0×. Both numbers are for room temperature: at 45 °C the plastic is softer and weaker by an amount that is not known here. Round that corner with a fillet.");
   });
 
   it("says how much surface each place covers", () => {

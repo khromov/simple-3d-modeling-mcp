@@ -27,7 +27,7 @@ Published on npm as `sketchpad-3d-model-mcp` (formerly `@khromov/simple-3d-model
 - **Does it fit?** — the AI can put other objects with your model, like a phone inside the case it designs, and measures whether they collide.
 - **BOSL2 and `text()`** — `include <BOSL2/std.scad>` and `text("…")` work out of the box.
 - **Live browser viewer** — rotate/zoom/pan, model history, dimensions, STL/3MF download, open in your slicer. Runs locally, works offline.
-- **Real files** — export STL, 3MF, OBJ, OFF (and SVG/DXF for 2D designs) to a folder you choose; save and render `.scad` files with relative `include`/`use`.
+- **Real files** — export STL, 3MF, OBJ, OFF or CSG (and SVG/DXF for 2D designs) to a folder you choose; save and render `.scad` files with relative `include`/`use`.
 
 ## Quick Start
 
@@ -102,6 +102,8 @@ Requires Node.js 22, 24 or 26 (LTS), or Bun 1.5.0 or newer. To run it on Bun, us
 
 All model tools accept either `code` or `file` (an absolute path to a `.scad` file; relative `include`/`use`/`import` paths resolve from its folder), plus `params` for variable overrides (like OpenSCAD's `-D`), e.g. `{"width": 40, "size": [10, 20, 5]}`.
 
+A model can `include` or `import()` files from anywhere on disk, except hidden ones: a file, or a folder on the way to it, whose name starts with a dot (`.env`, `~/.ssh/…`). The way is counted from the folder of the `.scad` file, so a project that is itself inside a hidden folder works when rendered with `file`.
+
 A render response looks like this (plus the image):
 
 ```text
@@ -161,7 +163,7 @@ A finite element simulation of the printed part. Pick what the part is attached 
 
 ## Exports
 
-`export` writes to the `path` you give (absolute, or `~/…`), or to the export folder (default: `~/Downloads`, configurable). If a file already exists, a numbered name is used unless `overwrite: true`. The format can come from the path's extension (`~/Desktop/stand.3mf`). Exports reuse the geometry from the last render of the same code, so they are near-instant.
+`export` writes to the `path` you give (absolute, or `~/…`), or to the export folder (default: `~/Downloads`, configurable). A `path` that is a folder (`~/Desktop/`) gets the file under its default name. If a file already exists, a numbered name is used unless `overwrite: true`. The format can come from the path's extension (`~/Desktop/stand.3mf`). Exports reuse the geometry from the last render of the same code, so they are near-instant.
 
 ## Engine
 

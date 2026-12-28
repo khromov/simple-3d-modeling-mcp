@@ -50,6 +50,14 @@ describe("voxelize", () => {
     }
   });
 
+  it("keeps a grid that is mostly empty space within its limit", () => {
+    // Two small boxes far apart: the bounding box sets the cell size, and fitting the lines to the faces must not undo that.
+    const far = merge(box([0, 0, 0], [10, 10, 10]), box([100, 100, 100], [110, 110, 110]));
+    const { n, h } = voxelize(far, SOLID, { maxCells: 60_000 });
+    expect(n[0] * n[1] * n[2]).toBeLessThanOrEqual(6_000_000);
+    for (const at of [10, 100].map((v) => v / h[0])) expect(Math.abs(at - Math.round(at))).toBeLessThan(0.15);
+  });
+
   it("separates walls, top and bottom from infill", () => {
     // 1 mm of wall (2 × 0.5) and 1 mm of top and bottom (5 × 0.2) around a 20 × 20 × 10 block.
     const block = box([0, 0, 0], [20, 20, 10]);

@@ -7,7 +7,14 @@ const degrees = (v: number) => `${v < 10 ? v.toFixed(1) : Math.round(v)}°`;
 
 function force(newtons: number): string {
   const grams = (newtons / 9.81) * 1000;
-  return `${newtons.toPrecision(2)} N (like the weight of ${grams >= 1000 ? `${(grams / 1000).toFixed(1)} kg` : `${Math.round(grams)} g`})`;
+  // Light parts give way at well under a gram: rounded to whole grams that would read "0 g".
+  const weight = grams >= 1000 ? `${(grams / 1000).toFixed(1)} kg` : `${grams >= 10 ? Math.round(grams) : grams.toPrecision(2)} g`;
+  return `${newtons.toPrecision(2)} N (like the weight of ${weight})`;
+}
+
+/** For a tip or push test of a part that went over before anything was done to it. Worded so that it cannot pass for a result. */
+function wentOver(lean: number): string {
+  return `the part does not stay as placed. On a level table it ${lean > 15 ? "falls over" : "tilts"} by itself and comes to rest leaning ${degrees(lean)} from how it was put down. The stand test tells which way it goes.`;
 }
 
 export function describeStand(r: StandResult): string {
@@ -23,6 +30,8 @@ export function describeStand(r: StandResult): string {
 }
 
 export function describeTip(results: TipResult[]): string {
+  const fell = results.find((r) => r.fell !== undefined)?.fell;
+  if (fell !== undefined) return `Not measured, because ${wentOver(fell)} It has to stand before a slope can tip it.`;
   const lines = results.map((r) => {
     const name = directionName(r.direction);
     if (!r.first) return `- Toward the ${name}: holds at every slope up to ${MAX_SLOPE}°.`;
@@ -43,6 +52,7 @@ export function weakestDirection(results: TipResult[]): TipResult | undefined {
 }
 
 export function describePush(r: PushTestResult): string {
+  if (r.fell !== undefined) return `Not pushed, because ${wentOver(r.fell)} It has to stand before a push can be measured.`;
   const how = `Pushed toward the ${directionName(r.direction)}, ${fmtMm(r.height)} mm above the table`;
   if (!r.motion) return `${how}: did not move with ${force(r.newtons)}, the most that was tried.`;
   return `${how}: ${r.motion === "tips" ? "tips over" : "slides"} at ${force(r.newtons)}.`;
