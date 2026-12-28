@@ -227,8 +227,8 @@ describe("prepareSource", () => {
       expect(() => deps(code), code).toThrow(UserError);
       expect(() => deps(code), code).toThrow(/is a hidden file/);
     }
-    // A name that only OpenSCAD knows: refused when it asks for the file.
-    expect(() => deps("f = \"x\"; d = import(f);\n", [toVfsPath(join(root, ".keys", "token.json"))])).toThrow(/is a hidden file/);
+    // A name that only OpenSCAD knows: refused when it asks for the file, by the path where it looked.
+    expect(() => deps("f = \".env\"; d = import(f);\n", [toVfsPath(join(root, "project", ".env"))])).toThrow(/is a hidden file/);
     // Inline code has no folder of its own, so no folder on the whole way may be hidden.
     expect(() => prepareSource({ code: `d = import("${token}");` })).toThrow(/is a hidden file.*render its \.scad file with `file`/);
     // A hidden file that is not there is for OpenSCAD to report.
