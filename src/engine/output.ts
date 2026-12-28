@@ -18,11 +18,12 @@ const NOISE = [
   /^(Parsing|Compiling) design/,
   /^Normalized tree/,
   /^Saved backup/,
-  /^Can't parse file/,
+  // Only ever follows the parser error itself. Newer OpenSCAD builds prefix it with "ERROR:".
+  /^(ERROR: )?Can't parse file/,
   /^\[out\]\s*$/,
 ];
 
-/** Lines that mean the run failed even though they lack "ERROR:". */
+/** Lines that mean the run failed; older OpenSCAD builds print them without "ERROR:". */
 const FATAL = [
   /^Current top level object is empty\./,
   /^Current top level object is not a (2D|3D) object\./,
@@ -60,14 +61,14 @@ export function parseLog(lines: string[]): EngineLog {
       const text = line.slice(5).trim();
       log.echo.push(text);
       echoOpen = endsInString(text);
+    } else if (NOISE.some((re) => re.test(line))) {
+      continue;
     } else if (/^(ERROR|TRACE):/.test(line) || /parser error/i.test(line)) {
       log.errors.push(line);
     } else if (/^(WARNING|DEPRECATED):/.test(line)) {
       log.warnings.push(line);
     } else if (FATAL.some((re) => re.test(line))) {
       log.errors.push(line);
-    } else if (NOISE.some((re) => re.test(line))) {
-      continue;
     } else if (/\berror\b/i.test(line)) {
       log.errors.push(line);
     } else if (/\bwarning\b/i.test(line)) {

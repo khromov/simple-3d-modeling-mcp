@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryTransport, type Session } from "@tmcp/transport-in-memory";
 import type { CallToolResult, InitializeResult } from "tmcp";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WasmEngine } from "../src/engine/wasm-engine.js";
 import { decodePng } from "../src/rendering/png.js";
 import { createServer, enforceInlineLimit, MAX_INLINE_BYTES, type AppServer } from "../src/server.js";
@@ -27,6 +27,7 @@ async function connect(app: AppServer) {
 describe("MCP server", () => {
   const outDir = mkdtempSync(join(tmpdir(), "s3d-server-"));
   const opened: string[] = [];
+  const engine = new WasmEngine();
   let app: AppServer;
   let transport: InMemoryTransport;
   let session: Session;
@@ -40,7 +41,7 @@ describe("MCP server", () => {
   };
 
   beforeAll(async () => {
-    app = createServer({ engine: new WasmEngine(), outputDir: outDir, openUrl: (u) => opened.push(u) });
+    app = createServer({ engine, outputDir: outDir, openUrl: (u) => opened.push(u) });
     ({ transport, session, init } = await connect(app));
   });
 
@@ -178,6 +179,58 @@ describe("MCP server", () => {
 
     await call("export", { code, path: "Red-cube.3mf", overwrite: true });
     expect(existsSync(join(outDir, "Red-cube-2.3mf"))).toBe(false);
+  });
+
+  it("runs parallel tool calls one at a time, in the order they were sent", async () => {
+    // Two models exported under one name: both files are kept.
+    const sizes = [11, 12, 13];
+    await Promise.all(sizes.map((size) => call("export", { code: `cube(${size});`, path: "parallel.stl" })));
+    const widths = ["parallel.stl", "parallel-1.stl", "parallel-2.stl"].map((name) => {
+      const stl = readFileSync(join(outDir, name));
+      return Math.max(...Array.from({ length: stl.readUInt32LE(80) }, (_, t) => stl.readFloatLE(84 + t * 50 + 12)));
+    });
+    expect(widths).toEqual(sizes);
+
+    // Two saves to one path: the second is refused.
+    const file = join(outDir, "parallel.scad");
+    const saves = await Promise.all([21, 22].map((size) => call("save_scad_file", { path: file, code: `cube(${size});` })));
+    expect(saves.map((r) => !!r.isError)).toEqual([false, true]);
+    expect(readFileSync(file, "utf8")).toBe("cube(21);");
+
+    // A render sent right after a save shows what was saved.
+    const [, render] = await Promise.all([
+      call("save_scad_file", { path: file, code: "cube(23);", overwrite: true }),
+      call("render", { file, width: 64, height: 64 }),
+    ]);
+    expect(textOf(render)).toContain("Size: 23 × 23 × 23 mm");
+
+    // The viewer ends on the model that was sent last, even when the one before it is slower.
+    await Promise.all([
+      call("render", { code: "sphere(9, $fn = 120);", title: "Slow", width: 64, height: 64 }),
+      call("render", { code: "cube(24);", title: "Quick", width: 64, height: 64 }),
+    ]);
+    expect(app.viewer.state.latest?.title).toBe("Quick");
+  });
+
+  it("never runs two OpenSCAD jobs at once for parallel tool calls", async () => {
+    const run = engine.run.bind(engine);
+    let running = 0;
+    let most = 0;
+    const spy = vi.spyOn(engine, "run").mockImplementation(async (job) => {
+      most = Math.max(most, ++running);
+      try {
+        return await run(job);
+      } finally {
+        running--;
+      }
+    });
+    try {
+      await Promise.all([31, 32, 33].map((size) => call("validate", { code: `cube(${size});` })));
+      expect(spy).toHaveBeenCalledTimes(3);
+      expect(most).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("infers the format from the path and rejects mismatches", async () => {

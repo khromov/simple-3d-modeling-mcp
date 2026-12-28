@@ -29,7 +29,7 @@
   <p class="now" aria-live="polite">{momentText(sag[moment].hours).long}: <strong>{movementText(sag[moment].deflection)}</strong></p>
   <div class="columns">
     {#each sag as point, i (point.hours)}
-      {@const text = momentText(point.hours)}
+      {const text = $derived(momentText(point.hours))}
       <label class={{ on: i === moment }}>
         <input class="sr-only" type="radio" name="{id}-moment" checked={i === moment} aria-label="{text.long}: {movementText(point.deflection)}" onchange={() => (moment = i)} />
         <span class="value" aria-hidden="true">{movementText(point.deflection).replace(" mm", "")}</span>
