@@ -59,6 +59,16 @@ describe("table tools", () => {
       expect(textOf(propped)).toMatch(/^Does not stay as placed: it tilts by 5\.\d° until/);
     });
 
+    it("does not tip or push a part where it fell", async () => {
+      const code = "cube([10, 20, 40]); translate([0, 0, 40]) cube([80, 20, 10]);";
+      const tip = textOf(await call("physics_test", { code, test: "tip" }));
+      expect(tip).toMatch(/^Not measured, because the part does not stay as placed\. On a level table it falls over by itself/);
+      expect(tip).not.toMatch(/Stable|tippy|tips most easily/);
+      const push = textOf(await call("physics_test", { code, test: "push", directions: [0, 90], height_mm: 20 }));
+      expect(push).toMatch(/^Not pushed, because the part does not stay as placed/);
+      expect(push.match(/Not pushed/g)).toHaveLength(1);
+    });
+
     it("finds the tipping angle of a tall block", async () => {
       // tan(a) = 10 / 40, but friction 0.3 holds to 16.7 degrees, so it tips first at 14.
       const r = await call("physics_test", { code: "cube([20, 60, 40]);", test: "tip", directions: [0], print: { infill: 100 } });
