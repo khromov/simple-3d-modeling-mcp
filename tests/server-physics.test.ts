@@ -75,6 +75,17 @@ describe("table tools", () => {
       expect(await weight(15)).toBeLessThan(35);
     });
 
+    it("keeps the print settings when the test cannot run", async () => {
+      const code = "cube([20, 20, 21]);";
+      const infill = () => app.viewer.lab.setup(app.viewer.state.latest!.version).print.infill;
+      const missed = await call("physics_test", { code, test: "push", height_mm: 500, print: { infill: 99 } });
+      expect(missed.isError).toBe(true);
+      expect(infill()).toBe(15);
+      const pushed = await call("physics_test", { code, test: "push", height_mm: 10, print: { infill: 99 } });
+      expect(pushed.isError).toBeFalsy();
+      expect(infill()).toBe(99);
+    });
+
     it("drops the part and says how it lands", async () => {
       const r = await call("physics_test", { code: "cube([30, 30, 10]);", test: "drop", height_mm: 200, rotation: [20, 10, 0] });
       expect(textOf(r)).toMatch(/hits the table at 2\.0 m\/s/); // sqrt(2 · 9.81 · 0.2)

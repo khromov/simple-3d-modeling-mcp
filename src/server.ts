@@ -749,7 +749,6 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const viewerUrl = await startViewer();
       const setup = viewer.lab.setup(version.version);
       const print = changePrint(setup.print, args.print);
-      if (args.print) viewer.lab.setSetup(version.version, { ...setup, print });
 
       const held = version.objects.filter((o) => o.held), loose = version.objects.filter((o) => !o.held);
       const rotation = args.rotation as Vec3 | undefined;
@@ -762,6 +761,8 @@ export function createServer(opts: CreateServerOptions): AppServer {
         model.mesh, model.key, print, run,
         held.map((o) => ({ key: o.key, mesh: o.mesh, mass: massOf(o, print) })),
       );
+      // Only now: a test that could not run leaves the setup that the viewer shows as it was.
+      if (args.print) viewer.lab.setSetup(version.version, { ...setup, print });
 
       const lines = [
         report,
