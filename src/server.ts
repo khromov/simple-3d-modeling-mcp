@@ -3,7 +3,6 @@
  * cache, the preview renderer and the browser viewer.
  */
 
-import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { platform } from "node:os";
@@ -27,6 +26,7 @@ import { renderStressPng } from "./lab/picture.js";
 import { describePrint, describeResult, describeSetup, materialTable } from "./lab/report.js";
 import { changePrint, loadSchema, printSchema, supportSchema } from "./lab/setup.js";
 import type { StressSetup, Vec3 } from "./lab/types.js";
+import { launch } from "./launch.js";
 import { ModelService, type Model } from "./model-service.js";
 import { bundledLibraries, bundledLibraryVersion, PACKAGE_NAME, PACKAGE_VERSION } from "./paths.js";
 import { PhysicsService } from "./physics/physics-service.js";
@@ -67,7 +67,7 @@ export function openInBrowser(url: string): void {
   const os = platform();
   const [cmd, args] =
     os === "darwin" ? ["open", [url]] : os === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
-  execFile(cmd as string, args as string[], () => {
+  launch(cmd as string, args as string[]).catch(() => {
     // Opening a browser is best-effort (e.g. headless machines).
   });
 }
