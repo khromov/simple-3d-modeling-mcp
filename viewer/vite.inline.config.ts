@@ -17,14 +17,15 @@ function singleFile(): Plugin {
         let html = String(page.source);
         for (const [name, file] of Object.entries(bundle)) {
           if (file === page || name.endsWith(".md")) continue;
-          const tag = html.match(/<(script|link)[^>]*>(<\/script>)?/g)?.find((t) => t.includes(`/${name}"`));
-          if (!tag) this.error(`${name} is not linked from inline.html, so it would be missing in the client`);
+          const link = html.indexOf(`/${name}"`);
+          if (link < 0) this.error(`${name} is not linked from inline.html, so it would be missing in the client`);
           const content =
             file.type === "chunk"
               // These would end or confuse an inline script. Code only has them inside strings, where \x3C is a "<" too.
               ? `<script type="module">${file.code.replace(/<(?=\/script|!--)/gi, "\\x3C")}</script>`
               : `<style>${file.source}</style>`;
-          html = html.replace(tag, () => content);
+          const end = file.type === "chunk" ? "</script>" : ">";
+          html = html.slice(0, html.lastIndexOf("<", link)) + content + html.slice(html.indexOf(end, link) + end.length);
           delete bundle[name];
         }
         page.source = html;
