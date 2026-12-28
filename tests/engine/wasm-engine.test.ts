@@ -85,6 +85,14 @@ describe("WasmEngine", () => {
     expect(r.log.echo).toEqual(['"first\nsecond"']);
   });
 
+  it("keeps echoed strings with quotes and backslashes apart from what OpenSCAD prints after them", async () => {
+    const r = await engine.computeMesh(src('echo("5\\" wide"); echo("C:\\\\parts\\\\"); echo("a\\"b\\nc"); cube(1);'));
+    expect(r.log).toEqual({ errors: [], warnings: [], echo: ['"5" wide"', '"C:\\parts\\"', '"a"b\nc"'] });
+    // A 2D design is evaluated more than once: each echo still comes once.
+    const flat = await engine.computeMesh(src('echo("5\\" wide"); square(3);'));
+    expect(flat.log.echo).toEqual(['"5" wide"']);
+  });
+
   it("supports the bundled BOSL2 library", async () => {
     const r = await engine.computeMesh(src("include <BOSL2/std.scad>\ncuboid([30, 20, 10], rounding = 2, $fn = 16);"));
     expect(r.ok, r.log.errors.join("\n")).toBe(true);

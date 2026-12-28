@@ -42,12 +42,29 @@ describe("parseLog", () => {
     ]);
     expect(log.echo).toEqual(['"first\n\n  second", 5', '"say \\"hi\nthere\\""']);
     expect(log.warnings).toEqual(["WARNING: after the echo"]);
+    // A line of the string may start like one of OpenSCAD's own about the finished object.
+    const report = ['ECHO: "Report', "Vertices: 8", 'Status: ok"', "Geometries in cache: 1", "Top level object is a 3D object (manifold):", "   Status:     NoError"];
+    expect(parseLog(report, true)).toEqual({ errors: [], warnings: [], echo: ['"Report\nVertices: 8\nStatus: ok"'] });
   });
 
   it("never lets an unclosed echo string swallow the next log entry", () => {
     const log = parseLog(['ECHO: "unterminated', "ERROR: Assertion failed in file input.scad, line 3", "ECHO: 2"]);
     expect(log.echo).toEqual(['"unterminated', "2"]);
     expect(log.errors).toEqual(["ERROR: Assertion failed in file input.scad, line 3"]);
+  });
+
+  it("ends an echo at what OpenSCAD prints itself, whatever quotes its string has", () => {
+    // OpenSCAD prints a string as it is: echo("5\" wide"), echo("C:\\") and echo(x = "q\"q") give these.
+    const stats = ["Geometries in cache: 1", "Total rendering time: 0:00:00.002", "Top level object is a 3D object (PolySet):", "   Convex:       yes", "   Facets:         6"];
+    for (const echo of ['"5" wide"', '"C:\\"', 'x = "q"q"']) {
+      expect(parseLog([`ECHO: ${echo}`, ...stats], true), echo).toEqual({ errors: [], warnings: [], echo: [echo] });
+    }
+    expect(parseLog(['ECHO: "5" wide"', "Current top level object is empty."])).toEqual({ errors: ["Current top level object is empty."], warnings: [], echo: ['"5" wide"'] });
+  });
+
+  it("keeps the later lines of an echoed string whose first line has a quote in it", () => {
+    const log = parseLog(['ECHO: "5" wide', 'and 3" high"', "Geometries in cache: 1", "not part of any echo"], true);
+    expect(log.echo).toEqual(['"5" wide\nand 3" high"']);
   });
 
   it("treats parser errors and the 2D/3D mismatch as errors", () => {
