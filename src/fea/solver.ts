@@ -939,7 +939,8 @@ function checkContact(s: Springs, u: Float64Array): { active: Uint8Array; wrong:
     if (active[i]) push += s.stiffness[i] * into;
     if (active[i] !== s.active[i]) wrong += s.stiffness[i] * Math.abs(into);
   }
-  return { active, wrong: push > 0 ? wrong / push : 1 };
+  // Nothing presses on the supports any more: wrong until the springs that pulled have let go, then settled.
+  return { active, wrong: push > 0 ? wrong / push : wrong > 0 ? 1 : 0 };
 }
 
 /**
