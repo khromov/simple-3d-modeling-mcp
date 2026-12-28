@@ -6,6 +6,7 @@ import { evaluateSource, prepareSource, type SourceInput } from "../../src/engin
 import type { Params } from "../../src/engine/types.js";
 import { WasmEngine } from "../../src/engine/wasm-engine.js";
 import { computeStats } from "../../src/geometry/stats.js";
+import { write3mf, writeObj } from "../../src/geometry/writers.js";
 
 // Bun does not notice when a test changes HOME.
 const homeFolder = vi.hoisted(() => ({ path: undefined as string | undefined }));
@@ -130,7 +131,7 @@ describe("WasmEngine", () => {
       writeFileSync(join(home, "lib", "cube.scad"), "include <size.scad>\nmodule part() cube(s);\nmodule load(i) import(str(\"part\", i, \".stl\"));\n");
       writeFileSync(join(home, "main.scad"), "");
       const size = async (input: SourceInput, params?: Params) => {
-        const { result } = await evaluateSource(input, params, (s) => engine.computeMesh(s, params), (r) => r.log);
+        const { result } = await evaluateSource(input, (s) => engine.computeMesh(s, params), (r) => r.log);
         return { size: result.mesh && computeStats(result.mesh).size, log: [...result.log.errors, ...result.log.warnings] };
       };
       const found = { size: [7, 7, 7], log: [] };
@@ -156,6 +157,38 @@ describe("WasmEngine", () => {
     } finally {
       homeFolder.path = undefined;
     }
+  });
+
+  it("finds files of every format by a name that only OpenSCAD knows", async () => {
+    const folder = join(dir, "formats");
+    mkdirSync(folder, { recursive: true });
+    const cube = await engine.computeMesh(src("cube(7);"));
+    writeFileSync(join(folder, "n1.3mf"), write3mf(cube.mesh!));
+    writeFileSync(join(folder, "n1.obj"), writeObj(cube.mesh!));
+    for (const ext of ["stl", "off"]) writeFileSync(join(folder, `n1.${ext}`), (await engine.exportFormat(src("cube(7);"), ext)).bytes!);
+    for (const ext of ["svg", "dxf"]) writeFileSync(join(folder, `n1.${ext}`), (await engine.exportFormat(src("square(7);"), ext)).bytes!);
+    writeFileSync(join(folder, "n1.json"), '{"s": 7}');
+    writeFileSync(join(folder, "n1.dat"), "0 7\n7 0\n");
+    const file = join(folder, "main.scad");
+    const evaluate = async (code: string) => {
+      writeFileSync(file, code);
+      return (await evaluateSource({ file }, (s) => engine.computeMesh(s), (r) => r.log)).result;
+    };
+    for (const code of [
+      ...["stl", "off", "obj", "3mf"].map((ext) => `import(str("n", 1, ".${ext}"));`),
+      ...["svg", "dxf"].map((ext) => `linear_extrude(7) import(str("n", 1, ".${ext}"));`),
+      'd = import(str("n", 1, ".json")); cube(d.s);',
+    ]) {
+      const r = await evaluate(code);
+      expect(r.log, code).toEqual({ errors: [], warnings: [], echo: [] });
+      for (const s of computeStats(r.mesh!).size) expect(s, code).toBeCloseTo(7, 3);
+    }
+    expect((await evaluate('surface(str("n", 1, ".dat"));')).log.warnings).toEqual([]);
+    // validate() reads data files too, but no models.
+    writeFileSync(file, 'd = import(str("n", 1, ".json")); assert(d.s == 7); w = dxf_dim(file = str("n", 1, ".dxf"), name = "w");');
+    const { src: used, result } = await evaluateSource({ file }, (s) => engine.validate(s), (r) => r.log);
+    expect(result.ok, result.log.errors.join("\n")).toBe(true);
+    expect(used.deps.map((d) => d.path)).toEqual([join(folder, "n1.json"), join(folder, "n1.dxf")]);
   });
 
   it("exports formats OpenSCAD writes directly", async () => {

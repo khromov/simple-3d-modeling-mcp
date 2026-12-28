@@ -233,6 +233,14 @@ describe("MCP server", () => {
     }
   });
 
+  it("validates code with data files whose names it puts together", async () => {
+    const file = join(outDir, "config.scad");
+    writeFileSync(join(outDir, "config1.json"), '{"size": 30}');
+    writeFileSync(file, 'c = import(str("config", 1, ".json")); assert(c.size == 30); cube(c.size);');
+    expect(textOf(await call("validate", { file }))).toBe("Code is valid — no errors.");
+    expect(textOf(await call("render", { file, width: 64, height: 64 }))).toContain("Size: 30 × 30 × 30 mm");
+  });
+
   it("infers the format from the path and rejects mismatches", async () => {
     const target = join(outDir, "nested", "part.stl");
     const r = await call("export", { code: "cube(2);", path: target });

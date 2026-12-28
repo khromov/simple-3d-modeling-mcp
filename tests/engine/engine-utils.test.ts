@@ -1,12 +1,11 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { UserError } from "../../src/errors.js";
 import { formatLog, parseLog, rewritePaths } from "../../src/engine/output.js";
 import { paramArgs, stableParams } from "../../src/engine/params.js";
 import { collectDependencies, prepareSource, resolveScadPath } from "../../src/engine/source.js";
-import type { Params } from "../../src/engine/types.js";
 import { toVfsPath } from "../../src/engine/vfs.js";
 
 describe("parseLog", () => {
@@ -137,27 +136,27 @@ describe("prepareSource", () => {
     expect(prepareSource({ file: join(dir, "main.scad") }).hash).not.toBe(before);
   });
 
-  it("finds the files to import wherever the code names them", () => {
+  it("finds files that a call names after other arguments, next to the calling file or else the main one", () => {
     mkdirSync(join(dir, "names", "lib"), { recursive: true });
-    for (const name of ["a.stl", "b.off", "c.3mf", "d.stl", "e.stl", "f.svg", "notes.md"]) writeFileSync(join(dir, "names", name), name);
-    writeFileSync(join(dir, "names", "lib", "lib.scad"), "module part(f) import(f);\n");
-    writeFileSync(join(dir, "names", "lib", "e.stl"), "next to the module");
+    for (const name of ["a.stl", "b.stl", "c.stl", "lib/b.stl"]) writeFileSync(join(dir, "names", name), name);
+    writeFileSync(join(dir, "names", "lib", "lib.scad"), 'module b() import("b.stl");\nmodule c() import(convexity = 2, file = "c.stl");\n');
     const main = join(dir, "names", "main.scad");
-    writeFileSync(main, `use <lib/lib.scad>
-import(convexity = 3, file = "a.stl"); // a 6" part
-v = "b.off"; import(v);
-for (f = ["c.3mf", "missing.stl"]) import(f);
-part("e.stl");
-echo("notes.md");
-`);
-    const mounts = (params?: Params) => prepareSource({ file: main }, params).deps.map((d) => d.path.slice(join(dir, "names").length + 1).replaceAll("\\", "/")).sort();
-    // e.stl twice: import() prefers the one next to the module that calls it.
-    expect(mounts()).toEqual(["a.stl", "b.off", "c.3mf", "e.stl", "lib/e.stl", "lib/lib.scad"]);
-    expect(mounts({ v: "d.stl", list: [["f.svg"]], label: "notes.md" })).toEqual(["a.stl", "b.off", "c.3mf", "d.stl", "e.stl", "f.svg", "lib/e.stl", "lib/lib.scad"]);
+    writeFileSync(main, 'use <lib/lib.scad>\nimport(convexity = 3, file = "a.stl");\n');
+    const found = (missing?: string[]) => prepareSource({ file: main }, missing).deps.map((d) => d.mount.slice(posix.dirname(toVfsPath(main)).length + 1)).sort();
+    expect(found()).toEqual(["a.stl", "c.stl", "lib/b.stl", "lib/lib.scad"]);
+    // Where OpenSCAD looked for a name that only it knows: found there, or else next to the main file.
+    const at = (name: string) => toVfsPath(join(dir, "names", name));
+    expect(found([at("b.stl"), at("no.stl")])).toEqual(["a.stl", "b.stl", "c.stl", "lib/b.stl", "lib/lib.scad"]);
+    expect(found([at("lib/a.stl")])).toEqual(found());
   });
 
-  it("survives very long strings", () => {
-    expect(collectDependencies(`x = "${"a".repeat(7_000_000)}"; y = "no.stl";`, join(dir, "main.scad"))).toEqual([]);
+  it("leaves files alone that the code only mentions", () => {
+    writeFileSync(join(dir, "big.stl"), "");
+    truncateSync(join(dir, "big.stl"), 65 * 1024 * 1024);
+    writeFileSync(join(dir, "mentions.scad"), '// fits around "big.stl"\necho("big.stl");\nf = "big.stl";\ncube(1);\n');
+    expect(prepareSource({ file: join(dir, "mentions.scad") }).deps).toEqual([]);
+    writeFileSync(join(dir, "mentions.scad"), 'import("big.stl");\n');
+    expect(() => prepareSource({ file: join(dir, "mentions.scad") })).toThrow(/too large/);
   });
 
   it("only resolves absolute references for inline code", () => {

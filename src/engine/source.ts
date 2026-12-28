@@ -9,7 +9,7 @@ import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, extname, isAbsolute, join, posix, resolve } from "node:path";
 import { UserError } from "../errors.js";
-import type { EngineLog, Params, ParamValue, PreparedSource, SourceFile } from "./types.js";
+import type { EngineLog, PreparedSource, SourceFile } from "./types.js";
 import { MAIN_VFS_PATH, toVfsPath } from "./vfs.js";
 
 const MAX_MAIN_BYTES = 8 * 1024 * 1024;
@@ -41,8 +41,8 @@ export function resolveScadPath(file: string): string {
   return resolve(expanded);
 }
 
-/** `params` and `names` can name files to import that the code itself does not. */
-export function prepareSource(input: SourceInput, params?: Params, names: string[] = []): PreparedSource {
+/** `missing`: paths where OpenSCAD looked for a file to import in vain, see {@link evaluateSource}. */
+export function prepareSource(input: SourceInput, missing: string[] = []): PreparedSource {
   const hasCode = typeof input.code === "string" && input.code.trim().length > 0;
   const hasFile = typeof input.file === "string" && input.file.trim().length > 0;
   if (hasCode && hasFile) throw new UserError("Provide either `code` or `file`, not both.");
@@ -64,7 +64,7 @@ export function prepareSource(input: SourceInput, params?: Params, names: string
     code = input.code!;
   }
 
-  const deps = collectDependencies(code, path, [...modelFiles(params), ...names]);
+  const deps = collectDependencies(code, path, missing);
   const hash = createHash("sha256");
   hash.update(path ?? "<inline>").update("\0").update(code);
   for (const d of deps) hash.update("\0").update(d.path).update("\0").update(d.mount).update("\0").update(d.data);
@@ -72,21 +72,14 @@ export function prepareSource(input: SourceInput, params?: Params, names: string
 }
 
 const INCLUDE_RE = /\b(?:include|use)\s*<([^>\n]+)>/g;
-/** The first string in a call, whatever its extension: surface() reads any text file. */
+/** The first string in a call. A name that comes from elsewhere is left to evaluateSource(). */
 const FILE_ARG_RE = /\b(?:import|surface)\s*\([^()"]*"([^"\n]+)"/g;
-/** A string that names a model or image, wherever it is: import() can get it through a variable, a list or a module. */
-const FILE_NAME_RE = /"([^"\n]{1,1024}\.(?:stl|off|obj|3mf|amf|svg|dxf|nef3|json|png|dat|txt|csv))"/gi;
-/** What OpenSCAD says when import() or surface() finds no file. It says nothing about .off, .amf and .json. */
-const MISSING_RE = /(?:Can't open (?:import |DXF )?file|Could not read file|The file) '(.+?)'(?:, import\(\)|\.$| couldn't be opened)/;
+/** What OpenSCAD says when there is no file where it looks: each format has words of its own. */
+const MISSING_RE =
+  /(?:Can't open (?:import |DXF )?file|Could not read file|The file|OFF File line 0, File error line '' importing file) '(.+?)'(?:, import\(\)|\.$|!? in file | couldn't be opened)/;
 
-const unescape = (literal: string) => literal.replace(/\\(.)/g, "$1");
-const isScad = (path: string) => path.toLowerCase().endsWith(".scad");
-
-/** The strings in variable overrides that look like files to import. */
-function modelFiles(params: Params = {}): string[] {
-  const strings = (v: ParamValue): string[] => (typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(strings) : []);
-  return Object.values(params).flatMap(strings).filter((s) => `"${s}"`.match(FILE_NAME_RE));
-}
+/** The path of a file to import that OpenSCAD did not find, if that is what a line of its output says. */
+export const missingFile = (line: string): string | undefined => MISSING_RE.exec(line)?.[1];
 
 /** A folder with OpenSCAD code: on this computer (none for inline code), and where OpenSCAD sees it. */
 interface Folder {
@@ -110,13 +103,10 @@ const folderOf = (mainPath: string | undefined): Folder =>
  * not exist next to the file (e.g. <BOSL2/std.scad>) are left to OpenSCAD's
  * library search path.
  *
- * import() looks next to the file that calls it, which need not be the one
- * that names the file, and then next to the main file. So a name is tried in
- * the folder of every file with code, and each file found is mounted exactly
- * where OpenSCAD looks for it: import("C:/parts/a.stl") is a relative path to
- * OpenSCAD, which runs as on Linux.
+ * Each file is mounted exactly where OpenSCAD looks for it. It runs as on
+ * Linux, so to it import("C:/parts/a.stl") is a relative path.
  */
-export function collectDependencies(code: string, mainPath?: string, names: string[] = []): SourceFile[] {
+export function collectDependencies(code: string, mainPath?: string, missing: string[] = []): SourceFile[] {
   const out: SourceFile[] = [];
   const mounted = new Set<string>(mainPath ? [toVfsPath(mainPath)] : []);
   const read = new Map<string, Uint8Array | undefined>();
@@ -141,26 +131,35 @@ export function collectDependencies(code: string, mainPath?: string, names: stri
     return bytes;
   };
 
-  /** Mounts a file; undefined when it does not exist or is there already. */
+  /** Mounts a file. Returns what is in it, or undefined when it does not exist. */
   const mount = (path: string, at: string): Uint8Array | undefined => {
-    if (mounted.has(at)) return undefined;
     const data = readHost(path);
-    if (!data) return undefined;
+    if (!data || mounted.has(at)) return data;
     if (out.length >= MAX_DEP_FILES) throw tooMuch();
     mounted.add(at);
     out.push({ path, mount: at, data });
     return data;
   };
 
-  const imports = new Set(names);
+  /** Mounts the file that import() in a file of `folder` means by `name`. */
+  const mountImport = (name: string, folder: Folder): boolean => {
+    const path = hostPath(name, folder);
+    return path !== undefined && mount(path, name.startsWith("/") ? posix.normalize(name) : posix.join(folder.vfs, name)) !== undefined;
+  };
+
   const main = folderOf(mainPath);
   const folders = new Map<string, Folder>([[main.vfs, main]]);
 
   const visit = (text: string, folder: Folder) => {
-    for (const re of [FILE_ARG_RE, FILE_NAME_RE]) for (const m of text.matchAll(re)) imports.add(unescape(m[1]));
+    for (const m of text.matchAll(FILE_ARG_RE)) {
+      const name = m[1].replace(/\\(.)/g, "$1"); // "C:\\parts"
+      // Next to the file that calls import(), or else next to the main file.
+      if (!mountImport(name, folder)) mountImport(name, main);
+    }
     for (const m of text.matchAll(INCLUDE_RE)) {
       const path = hostPath(m[1].trim(), folder);
-      const data = path && mount(path, toVfsPath(path)); // mountedCode() has OpenSCAD look there
+      if (!path || mounted.has(toVfsPath(path))) continue;
+      const data = mount(path, toVfsPath(path)); // mountedCode() has OpenSCAD look there
       if (!data) continue;
       const next = folderOf(path);
       folders.set(next.vfs, next);
@@ -169,11 +168,15 @@ export function collectDependencies(code: string, mainPath?: string, names: stri
   };
   visit(code, main);
 
-  for (const name of imports) {
-    for (const folder of folders.values()) {
-      const path = hostPath(name, folder);
-      if (path) mount(path, name.startsWith("/") ? posix.normalize(name) : posix.join(folder.vfs, name));
-    }
+  for (const path of missing) {
+    // The path starts with the folder of the file that calls import(), unless the code gave an absolute one.
+    const tries = [...folders.values()].flatMap((folder) => {
+      const dir = posix.join(folder.vfs, "/");
+      const name = path.startsWith(dir) ? path.slice(dir.length) : path;
+      return name.startsWith("/") ? [] : [{ name, folder }];
+    });
+    if (tries.length === 0) mountImport(path, main);
+    else if (tries.filter((t) => mountImport(t.name, t.folder)).length === 0) for (const t of tries) mountImport(t.name, main);
   }
   return out;
 }
@@ -195,35 +198,25 @@ export function mountedCode(code: string, path: string | undefined, deps: Source
   });
 }
 
-/** Names of the files that OpenSCAD looked for in vain, relative to each folder with code that they could be meant from. */
-function missingFiles(log: EngineLog, src: PreparedSource): string[] {
-  const folders = [folderOf(src.path), ...src.deps.filter((d) => isScad(d.path)).map((d) => folderOf(d.path))];
-  return [...log.errors, ...log.warnings].flatMap((line) => {
-    const path = MISSING_RE.exec(line)?.[1];
-    if (!path) return [];
-    const names = folders.map((f) => posix.join(f.vfs, "/")).filter((dir) => path.startsWith(dir)).map((dir) => path.slice(dir.length));
-    return names.length > 0 ? names : [path];
-  });
-}
-
 /**
- * Prepares a source and evaluates it. File names that the code puts together, such as str("part", i, ".stl"),
- * are only known once OpenSCAD has asked for them: then it is evaluated again with those files.
+ * Prepares a source and evaluates it. When the code imports a file by a name that it does not write out in the
+ * call, such as a variable or str("part", i, ".stl"), only OpenSCAD knows which file that is. It says where it
+ * looked for it, and then the source is evaluated again with that file.
  */
 export async function evaluateSource<T>(
   input: SourceInput,
-  params: Params | undefined,
   evaluate: (src: PreparedSource) => Promise<T>,
   logOf: (result: T) => EngineLog,
 ): Promise<{ src: PreparedSource; result: T }> {
-  let src = prepareSource(input, params);
+  let src = prepareSource(input);
   let result = await evaluate(src);
-  const names: string[] = [];
+  const missing: string[] = [];
   for (let round = 1; round < MAX_ROUNDS; round++) {
-    const missing = missingFiles(logOf(result), src);
-    if (missing.length === 0) break;
-    names.push(...missing);
-    const next = prepareSource(input, params, names);
+    const log = logOf(result);
+    const paths = [...log.errors, ...log.warnings].flatMap((line) => missingFile(line) ?? []);
+    if (paths.length === 0) break;
+    missing.push(...paths);
+    const next = prepareSource(input, missing);
     if (next.deps.length <= src.deps.length) break; // they do not exist
     src = next;
     result = await evaluate(src);
