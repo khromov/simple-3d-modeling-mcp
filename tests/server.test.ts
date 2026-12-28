@@ -379,6 +379,27 @@ describe("MCP server", () => {
     }
   });
 
+  it("puts an export into the folder that the path names", async () => {
+    const slash = await call("export", { code: "cube(1);", path: "into/", title: "Peg" });
+    expect(textOf(slash)).toContain(`to ${join(outDir, "into", "Peg.stl")} `);
+    const existing = await call("export", { code: "cube(1);", path: join(outDir, "into"), format: "3mf", title: "Peg" });
+    expect(textOf(existing)).toContain(`to ${join(outDir, "into", "Peg.3mf")} `);
+    // A dot in a folder's name is not a format.
+    mkdirSync(join(outDir, "v1.2"));
+    expect(textOf(await call("export", { code: "cube(1);", path: "v1.2", title: "Peg" }))).toContain(`to ${join(outDir, "v1.2", "Peg.stl")} `);
+    expect(readdirSync(outDir).filter((name) => name.startsWith("."))).toEqual([]);
+  });
+
+  it("gives exports names that are not hidden, and not a device on Windows", async () => {
+    const exported = async (args: Record<string, unknown>) => /to (.+) \(/.exec(textOf(await call("export", { code: "cube(1);", ...args })))?.[1].slice(outDir.length + 1);
+    expect(await exported({ title: ".." })).toMatch(/^model(-\d+)?\.stl$/i);
+    expect(await exported({ title: ".plan." })).toBe("plan.stl");
+    expect(await exported({ title: "CON" })).toBe("CON_.stl");
+    expect(await exported({ title: "aux.v2" })).toBe("aux_.v2.stl");
+    expect(await exported({ title: "console" })).toBe("console.stl");
+    expect(await exported({ path: "dotted." })).toBe("dotted.stl");
+  });
+
   it("validate reports assert failures and echo output", async () => {
     expect(textOf(await call("validate", { code: 'echo("ok"); cube(1);' }))).toMatch(/Code is valid[\s\S]*"ok"/);
     const bad = await call("validate", { code: 'assert(false, "too thin");' });

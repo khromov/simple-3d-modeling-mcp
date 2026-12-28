@@ -6,7 +6,7 @@
 import { statSync, type Stats } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { platform } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { McpServer, type CallToolResult } from "tmcp";
 import { JsonSchemaAdapter } from "tmcp/adapter";
@@ -257,8 +257,13 @@ async function writeUnique(path: string, data: Uint8Array): Promise<string> {
   throw new UserError(`Could not find a free file name for ${path}`);
 }
 
+/** Windows opens these as devices, whatever comes after the first dot: "CON.stl" is the console. */
+const DEVICE_NAME = /^(con|prn|aux|nul|com\d|lpt\d)(?=\.|$)/i;
+
+/** A file name from a model's title. Dots at either end go: no hidden files, and no "name..stl". */
 function sanitizeName(name: string): string {
-  return name.replace(/[^A-Za-z0-9 _.-]+/g, "").trim().replace(/\s+/g, "-").slice(0, 80) || "model";
+  const clean = name.replace(/[^A-Za-z0-9 _.-]+/g, "").trim().replace(/\s+/g, "-").slice(0, 80).replace(/^\.+|\.+$/g, "");
+  return clean.replace(DEVICE_NAME, "$1_") || "model";
 }
 
 // ---------------------------------------------------------------------------
@@ -534,7 +539,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
         path: z
           .string()
           .optional()
-          .describe("Output file: absolute path (\"~/\" allowed) or a file name inside the default output folder. Default: <title or model>.<format>"),
+          .describe("Output file: absolute path (\"~/\" allowed) or a file name inside the default output folder. Default: <title or model>.<format>, also inside a folder given here (one that exists, or a path ending in \"/\")."),
         overwrite: z.boolean().optional().describe("Replace an existing file (default false: a numbered name is used instead)"),
         params: paramsSchema,
         title: z.string().max(80).optional().describe("Model name, used for the default file name and 3MF metadata"),
@@ -545,7 +550,11 @@ export function createServer(opts: CreateServerOptions): AppServer {
     handle(async (args) => {
       const src = prepareSource(args);
 
-      let target = args.path ? expandHome(args.path.trim()) : undefined;
+      const given = args.path ? expandHome(args.path.trim()) : "";
+      const givenFull = given ? resolve(isAbsolute(given) ? given : join(opts.outputDir, given)) : "";
+      // A folder, by the slash at its end or because it is one already: the file goes into it under its default name.
+      const intoFolder = given !== "" && (given.endsWith("/") || given.endsWith(sep) || isFolder(givenFull));
+      let target = given && !intoFolder ? givenFull : undefined;
       const pathExt = target ? extname(target).slice(1).toLowerCase() : "";
       const format = (args.format ?? (pathExt || "stl")).toLowerCase();
       if (!(EXPORT_FORMATS as readonly string[]).includes(format)) {
@@ -555,10 +564,9 @@ export function createServer(opts: CreateServerOptions): AppServer {
         throw new UserError(`The path ends in .${pathExt} but format is ${format}. Make them match.`);
       }
       const name = sanitizeName(args.title ?? defaultTitle(src));
-      if (!target) target = join(opts.outputDir, `${name}.${format}`);
-      else if (!pathExt) target = `${target}.${format}`;
-      if (!isAbsolute(target)) target = join(opts.outputDir, target);
-      target = resolve(target);
+      if (!target) target = join(intoFolder ? givenFull : opts.outputDir, `${name}.${format}`);
+      // "part." is the file "part", not "part..stl".
+      else if (!pathExt) target = join(dirname(target), `${basename(target).replace(/\.+$/, "") || name}.${format}`);
 
       let bytes: Uint8Array;
       let model: Model | undefined;
