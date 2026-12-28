@@ -408,6 +408,12 @@ describe("MCP server", () => {
     expect(readdirSync(outDir).filter((name) => name.startsWith("."))).toEqual([]);
   });
 
+  it("names a model after the comment on its first line, and not after code", async () => {
+    const exported = async (code: string) => /to (.+) \(/.exec(textOf(await call("export", { code })))?.[1].slice(outDir.length + 1);
+    expect(await exported("// Cable clip\ncube(1);")).toBe("Cable-clip.stl");
+    expect(await exported("//\ncube([1, 2, 3]);")).toMatch(/^Model(-\d+)?\.stl$/);
+  });
+
   it("gives exports names that are not hidden, and not a device on Windows", async () => {
     const exported = async (args: Record<string, unknown>) => /to (.+) \(/.exec(textOf(await call("export", { code: "cube(1);", ...args })))?.[1].slice(outDir.length + 1);
     expect(await exported({ title: ".." })).toMatch(/^model(-\d+)?\.stl$/i);

@@ -201,7 +201,8 @@ function seeThrough(mesh: Mesh): Mesh {
 
 function defaultTitle(src: PreparedSource): string {
   if (src.path) return basename(src.path, extname(src.path));
-  const first = src.code.trimStart().match(/^\/\/\s*(.+)/);
+  // The comment that the code starts with, when it says something on its first line.
+  const first = src.code.trimStart().match(/^\/\/[ \t]*(\S.*)/);
   return first ? first[1].trim().slice(0, 60) : "Model";
 }
 
