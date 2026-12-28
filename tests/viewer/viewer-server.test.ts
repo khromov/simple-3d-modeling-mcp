@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { computeStats } from "../../src/geometry/stats.js";
@@ -132,6 +132,59 @@ describe("ViewerServer", () => {
     expect(bad.status).toBe(400);
   });
 
+  it("hands the slicer a file in a folder of its own, where nobody else can put a link first", async () => {
+    // The system's temporary folder, for this test: on Linux it is shared by everyone on the computer.
+    const tmp = mkdtempSync(join(tmpdir(), "viewer-slicer-"));
+    const names = ["TMPDIR", "TEMP", "TMP"] as const;
+    const before = names.map((name) => process.env[name]);
+    for (const name of names) process.env[name] = tmp;
+    let made: string | undefined;
+    try {
+      // Where the file used to go. Someone else could have made that folder, with a link in it.
+      const known = join(tmp, "sketchpad-3d-model-mcp", "slicer");
+      const victim = join(tmp, "victim.txt");
+      writeFileSync(victim, "keep me");
+      mkdirSync(known, { recursive: true });
+      if (process.platform !== "win32") symlinkSync(victim, join(known, "Test-v1.3mf"));
+
+      const launched: string[][] = [];
+      server = new ViewerServer({ launch: async (cmd, args) => void launched.push([cmd, ...args]) });
+      const url = await server.start();
+      push(server);
+      expect((await fetch(`${url}/open-in-slicer/1?slicer=prusa`, { method: "POST" })).status).toBe(200);
+      const file = launched[0].at(-1)!;
+      made = dirname(file);
+      expect(basename(file)).toBe("Test-v1.3mf"); // the slicer shows this name
+      expect(readFileSync(file).readUInt32LE(0)).toBe(0x04034b50);
+      expect(readFileSync(victim, "utf8")).toBe("keep me");
+      expect(made).not.toBe(known);
+      if (process.platform !== "win32") expect(statSync(made).mode & 0o077).toBe(0); // closed to other users
+
+      // The same folder for the next one, and a new one when the system has cleared it away meanwhile.
+      expect((await fetch(`${url}/open-in-slicer/1`, { method: "POST" })).status).toBe(200);
+      expect(launched[1].at(-1)).toBe(join(made, "Test-v1.stl"));
+      rmSync(made, { recursive: true });
+      expect((await fetch(`${url}/open-in-slicer/1`, { method: "POST" })).status).toBe(200);
+      made = dirname(launched[2].at(-1)!);
+      expect(statSync(launched[2].at(-1)!).size).toBeGreaterThan(84);
+    } finally {
+      names.forEach((name, i) => (before[i] === undefined ? delete process.env[name] : (process.env[name] = before[i])));
+      if (made) rmSync(made, { recursive: true, force: true });
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("starts no program for a slicer that is not on its list", async () => {
+    const launched: string[][] = [];
+    server = new ViewerServer({ launch: async (cmd, args) => void launched.push([cmd, ...args]) });
+    const url = await server.start();
+    push(server);
+    for (const slicer of ["nope", "toString", "constructor", "__proto__"]) {
+      expect((await fetch(`${url}/open-in-slicer/1?slicer=${slicer}`, { method: "POST" })).status, slicer).toBe(400);
+    }
+    expect(launched).toEqual([]);
+  });
+
   it("notifies WebSocket clients with stats and serves the mesh", async () => {
     server = new ViewerServer();
     const url = await server.start();
@@ -201,6 +254,7 @@ describe("buildSlicerCommand", () => {
     expect(buildSlicerCommand("orca", "C:\\m.stl", "win32")).toEqual({ cmd: "cmd", args: ["/c", "start", "", "orca-slicer", "C:\\m.stl"] });
     expect(buildSlicerCommand("cura", "/m.stl", "linux")).toEqual({ cmd: "cura", args: ["/m.stl"] });
     expect(() => buildSlicerCommand("evil; rm -rf /", "/m.stl", "linux")).toThrow(/Unknown slicer/);
+    expect(() => buildSlicerCommand("toString", "/m.stl", "darwin")).toThrow(/Unknown slicer/);
   });
 
   it("hands chosen slicers a 3MF (colours included) and the system default app an STL", () => {

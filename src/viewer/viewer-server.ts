@@ -10,7 +10,7 @@
  * into dist/viewer-ui with three.js bundled in, so it needs no CDN.
  */
 
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { platform, tmpdir } from "node:os";
 import { extname, join } from "node:path";
@@ -33,14 +33,17 @@ const SLICERS: Record<string, { mac: string; win: string; linux: string }> = {
   creality: { mac: "Creality Print", win: "Creality Print", linux: "creality-print" },
 };
 
+/** Only the names on the list: SLICERS.toString is not a slicer. */
+const isSlicer = (slicer: string): boolean => slicer === "default" || Object.hasOwn(SLICERS, slicer);
+
 export function buildSlicerCommand(slicer: string, filePath: string, os: string): { cmd: string; args: string[] } {
+  if (!isSlicer(slicer)) throw new Error(`Unknown slicer: "${slicer}". Valid options: default, ${Object.keys(SLICERS).join(", ")}`);
   if (slicer === "default") {
     if (os === "darwin") return { cmd: "open", args: [filePath] };
     if (os === "win32") return { cmd: "cmd", args: ["/c", "start", "", filePath] };
     return { cmd: "xdg-open", args: [filePath] };
   }
   const entry = SLICERS[slicer];
-  if (!entry) throw new Error(`Unknown slicer: "${slicer}". Valid options: default, ${Object.keys(SLICERS).join(", ")}`);
   if (os === "darwin") return { cmd: "open", args: ["-a", entry.mac, filePath] };
   if (os === "win32") return { cmd: "cmd", args: ["/c", "start", "", entry.win, filePath] };
   return { cmd: entry.linux, args: [filePath] };
@@ -146,6 +149,8 @@ export interface ViewerServerOptions {
   uiDir?: string;
   /** Force simulator state (default: one with its own solver worker). */
   lab?: Lab;
+  /** Starts a slicer (overridable for tests). */
+  launch?: (cmd: string, args: string[]) => Promise<void>;
 }
 
 export class ViewerServer {
@@ -162,6 +167,9 @@ export class ViewerServer {
   private _selected: number | undefined;
   /** A tab asked for while no page was connected; the next page to connect starts there. */
   private _pendingTab: ViewerTab | undefined;
+  /** Where files for a slicer go: a folder of this server alone, made on first use. */
+  private _slicerDir: Promise<string> | undefined;
+  private readonly _launch: (cmd: string, args: string[]) => Promise<void>;
   readonly state: ViewerState;
   readonly lab: Lab;
 
@@ -170,6 +178,7 @@ export class ViewerServer {
     this.state = new ViewerState(o.maxVersions ?? 30);
     this._uiDir = o.uiDir ?? VIEWER_UI_DIR;
     this.lab = o.lab ?? new Lab(new StressService());
+    this._launch = o.launch ?? launch;
     this.lab.onMessage = (message) => this.broadcast(JSON.stringify(message));
   }
 
@@ -301,26 +310,42 @@ export class ViewerServer {
       const model = this.state.getVersion(Number(m[1]));
       if (!model) return this.notFound(res);
       const slicer = url.searchParams.get("slicer") ?? "default";
-      let command: { cmd: string; args: string[] };
-      const dir = join(tmpdir(), "sketchpad-3d-model-mcp", "slicer");
-      const fmt = slicerFileFormat(slicer);
-      const filePath = join(dir, `${safeFileName(model.title)}-v${model.version}.${fmt}`);
-      try {
-        command = buildSlicerCommand(slicer, filePath, platform());
-      } catch {
+      if (!isSlicer(slicer)) {
         res.writeHead(400);
         res.end(`Invalid slicer. Valid options: default, ${Object.keys(SLICERS).join(", ")}`);
         return;
       }
-      await mkdir(dir, { recursive: true });
-      await writeFile(filePath, modelFile(model, fmt));
-      const opened = await launch(command.cmd, command.args).then(() => true, () => false);
+      const fmt = slicerFileFormat(slicer);
+      const filePath = await this.writeForSlicer(`${safeFileName(model.title)}-v${model.version}.${fmt}`, modelFile(model, fmt));
+      const command = buildSlicerCommand(slicer, filePath, platform());
+      const opened = await this._launch(command.cmd, command.args).then(() => true, () => false);
       res.writeHead(opened ? 200 : 500);
       res.end(opened ? "OK" : "Failed to open slicer");
       return;
     }
 
     this.notFound(res);
+  }
+
+  /**
+   * Writes a file for a slicer to open and returns its path. The folder is new, has a name nobody can
+   * guess and is closed to other users: in a folder with a known name under a shared /tmp, someone else
+   * could put a link first and have the file written wherever it points. The files stay when the server
+   * stops, because the slicer may still be reading them.
+   */
+  private async writeForSlicer(name: string, bytes: Uint8Array): Promise<string> {
+    for (let attempt = 0; ; attempt++) {
+      const dir = (this._slicerDir ??= mkdtemp(join(tmpdir(), "sketchpad-3d-")));
+      try {
+        const path = join(await dir, name);
+        await writeFile(path, bytes);
+        return path;
+      } catch (e) {
+        if (this._slicerDir === dir) this._slicerDir = undefined;
+        // The system clears away temporary folders that go unused for days: make a new one, once.
+        if (attempt > 0 || (e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+      }
+    }
   }
 
   /**
