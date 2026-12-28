@@ -29,6 +29,8 @@ export interface PlacedObject {
   held: boolean;
   /** Volume shared with the model, mm³. Undefined until checked, null when it cannot be. */
   overlap?: number | null;
+  /** Why the viewer's table cannot take it. Undefined until checked, null when it can. */
+  tableProblem?: string | null;
 }
 
 export const OBJECT_COLORS = ["#4a6fa5", "#5f6b73", "#3f8f6b", "#a3546b", "#8a6fb0", "#b08a3e"];

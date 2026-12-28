@@ -319,6 +319,7 @@ async function mainSession(s, rec, { browser }) {
   await call("no model yet or 2D", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8, h=100);" }], width: 256, height: 256 }, "any");
   await call("shelf for objects", "render", { code: shelf, width: 256, height: 256 });
   await call("fits", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8, h=100);", position: [20, 10, 5], weight_g: 9 }], width: 256, height: 256 });
+  await call("too thin for the table", "show_with_model", { objects: [{ name: "Wire", code: "cube([30, 0.001, 0.001]);", position: [0, 0, 20], weight_g: 1, moves_with_model: false }], width: 256, height: 256 });
   await call("collides", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8, h=100);", position: [20, 10, 2] }], width: 256, height: 256 });
   await call("broken object", "show_with_model", { objects: [{ name: "Pen", code: "cylinder(d=8" }] }, "isError");
   await call("stand", "physics_test", { code: shelf, test: "stand", width: 256, height: 256 });

@@ -41,6 +41,23 @@ export function directionName(degrees: number): string {
   return names[((Math.round(degrees / 45) % 8) + 8) % 8];
 }
 
+// -- Place --------------------------------------------------------------------
+
+/** Corners of a 10 mm cube, standing in for the model that holds a thing. */
+const HOLDER = Float32Array.from({ length: 24 }, (_, i) => ((i / 3) >> (i % 3)) & 1 ? 10 : 0);
+
+/**
+ * Puts a thing down for a moment. Throws when that is impossible, as the viewer's table would. A thing
+ * that is `held` is part of a larger body there, so it does not matter if there is nothing of it to touch.
+ */
+export function testPlace(R: Rapier, thing: PhysicsModel, opts: Turned & { held?: boolean } = {}): Pose {
+  const shape = opts.held ? { ...thing.shape, hulls: [HOLDER, ...thing.shape.hulls] } : thing.shape;
+  return onTable(R, { ...thing, shape }, opts, 0, (table, id) => {
+    while (table.time < 0.05) table.step();
+    return table.pose(id);
+  });
+}
+
 // -- Stand --------------------------------------------------------------------
 
 export interface StandResult {
