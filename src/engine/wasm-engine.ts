@@ -9,6 +9,7 @@
 import { existsSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { setFlagsFromString } from "node:v8";
 import { Worker } from "node:worker_threads";
 import { FONTS_DIR, LIBRARIES_DIR, OPENSCAD_WASM_DIR, bundledLibraries, bundledLibraryVersion } from "../paths.js";
 import { BaseEngine, timeoutMessage } from "./base-engine.js";
@@ -18,6 +19,12 @@ import type { EngineCapabilities, RunJob, RunResult } from "./types.js";
 import type { WorkerInit, WorkerJob, WorkerReply } from "./wasm-worker.js";
 
 const MAIN_VFS_PATH = "/work/input.scad";
+
+// Node 24 (V8 13.6) can crash when it cleans up compiled WebAssembly code while a worker starts an OpenSCAD
+// instance: two threads free the same import wrapper. Turn that cleanup off there, for the whole process.
+// Remove this once Node 24 has V8's fix (9b8ca54d5a): https://github.com/nodejs/node/issues/66366
+if (process.versions.v8.startsWith("13.6.")) setFlagsFromString("--no-wasm-code-gc");
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
