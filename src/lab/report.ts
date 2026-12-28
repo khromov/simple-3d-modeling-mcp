@@ -106,10 +106,11 @@ export function verdict(summary: StressSummary, where = `at ${list(summary.safet
         noForecast: "the part does not hold the load in the first place.",
       };
     }
+    const cool = summary.warm ? ` Both numbers are for room temperature: at ${summary.warm.temperature} °C the plastic is softer and weaker by an amount that is not known here.` : "";
     return {
       word: "Weak spot",
       level: "warn",
-      text: `${spot}, ${where}, holds roughly ${s.toFixed(1)}× this load${s < 1 ? ", so it may crack there" : ""}. The exact number at such a spot is uncertain. The rest of the part holds ${times(rest)}${rest < 2 ? ", which is little margin for a printed part" : ""}. ${fix}`,
+      text: `${spot}, ${where}, holds roughly ${s.toFixed(1)}× this load${s < 1 ? ", so it may crack there" : ""}. The exact number at such a spot is uncertain. The rest of the part holds ${times(rest)}${rest < 2 ? ", which is little margin for a printed part" : ""}.${cool} ${fix}`,
       ...(s < 1 && { noForecast: "the part may not hold the load in the first place." }),
     };
   }

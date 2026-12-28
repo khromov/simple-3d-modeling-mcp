@@ -166,6 +166,10 @@ describe("result picture and text", () => {
     expect(verdict(summary).word).toBe("Strong enough");
     expect(verdict({ ...summary, warm: { temperature: 60 } })).toMatchObject({ word: "Holds when cool", level: "warn" });
     expect(verdict({ ...summary, warm: { temperature: 60 }, safetyFactor: { value: 0.5, at: [0, 0, 0] }, safetyElsewhere: { value: 0.5, at: [0, 0, 0] } }).word).toBe("Breaks");
+    // Also where one uncertain spot is weak and the rest of the part is called strong.
+    const corner = verdict({ ...summary, warm: { temperature: 45 }, peakAt: "inner corner", safetyFactor: { value: 1.5, at: [5, 0, 4] }, safetyElsewhere: { value: 3, at: [0, 0, 0] } });
+    expect(corner).toMatchObject({ word: "Weak spot", level: "warn" });
+    expect(corner.text).toContain("The rest of the part holds 3.0×. Both numbers are for room temperature: at 45 °C the plastic is softer and weaker by an amount that is not known here. Round that corner with a fillet.");
   });
 
   it("says how much surface each place covers", () => {
