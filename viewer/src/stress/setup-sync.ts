@@ -64,22 +64,30 @@ export class SetupSync {
   }
 
   async #flush(): Promise<boolean> {
-    try {
-      while (this.#dirty) {
-        this.#dirty = false;
-        this.#sent = fingerprint(this.#current);
-        this.#echoed = false;
-        this.#foreign = null;
-        this.#saved = await this.save(this.#current!);
-      }
-    } catch (e) {
+    /** Why the server refused the last edit sent. An edit made meanwhile replaces that one: the loop sends it next. */
+    let refused: string | null = null;
+    while (this.#dirty) {
       this.#dirty = false;
-      this.#saving = null;
-      if (this.#saved) this.#current = this.#saved;
-      this.notify(this.#current!, (e as Error).message);
-      return false;
+      this.#sent = fingerprint(this.#current);
+      this.#echoed = false;
+      this.#foreign = null;
+      try {
+        this.#saved = await this.save(this.#current!);
+        refused = null;
+        // What someone else set after ours is what the server has now.
+        if (this.#echoed && this.#foreign) this.#saved = this.#foreign;
+      } catch (e) {
+        refused = (e as Error).message;
+        // The server never took ours, so what it sent meanwhile is what it has now.
+        if (this.#foreign) this.#saved = this.#foreign;
+      }
     }
     this.#saving = null;
+    if (refused !== null) {
+      if (this.#saved) this.#current = this.#saved;
+      this.notify(this.#current!, refused);
+      return false;
+    }
     if (this.#echoed && this.#foreign) this.#adopt(this.#foreign);
     return true;
   }

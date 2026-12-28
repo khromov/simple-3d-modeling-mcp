@@ -180,6 +180,46 @@ describe("SetupSync", () => {
     saves[1].ok();
     expect(await sync.settled()).toBe(true);
   });
+
+  it("still saves what the user typed while an earlier edit was being refused", async () => {
+    const { sync, saves, shown } = start();
+    sync.edit(at(9000));
+    sync.edit(at(25)); // corrected before the answer came
+    saves[0].fail("temperature: too big");
+    await tick();
+    expect(saves.map((s) => s.setup.temperature)).toEqual([9000, 25]);
+    saves[1].ok();
+    expect(await sync.settled()).toBe(true);
+    expect(sync.current?.temperature).toBe(25);
+    expect(shown).toEqual([20, 9000, 25]); // nothing about the edit that was replaced
+  });
+
+  it("goes back to what someone else set meanwhile when the server refuses", async () => {
+    const { sync, saves, shown } = start();
+    sync.edit(at(9000));
+    sync.receive(at(55)); // the server never took ours, so this is what it has
+    saves[0].fail("temperature: too big");
+    expect(await sync.settled()).toBe(false);
+    expect(shown.at(-1)).toBe("55 temperature: too big");
+    // And 55 is what a later refusal goes back to.
+    sync.edit(at(9001));
+    saves[1].fail("temperature: too big");
+    expect(await sync.settled()).toBe(false);
+    expect(sync.current?.temperature).toBe(55);
+  });
+
+  it("goes back to what the server had last when the second of two edits is refused", async () => {
+    const { sync, saves } = start();
+    sync.edit(at(21));
+    sync.edit(at(9000));
+    sync.receive(at(21));
+    sync.receive(at(55)); // someone else, after our first
+    saves[0].ok();
+    await tick();
+    saves[1].fail("temperature: too big");
+    expect(await sync.settled()).toBe(false);
+    expect(sync.current?.temperature).toBe(55);
+  });
 });
 
 describe("setupSentence", () => {
