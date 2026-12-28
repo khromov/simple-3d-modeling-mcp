@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -20,10 +20,11 @@ function firstResult(json: unknown): PackResult {
   return (Array.isArray(json) ? json[0] : Object.values(json as Record<string, PackResult>)[0]) as PackResult;
 }
 
-function npmJson(args: string[]): unknown {
+function npmJson(args: string[], cwd?: string): unknown {
   return JSON.parse(execFileSync("npx", [...npm, ...args, "--json"], {
     encoding: "utf8",
     shell,
+    cwd,
   }));
 }
 
@@ -31,17 +32,7 @@ describe("npm package manifest", () => {
   it("keeps the CLI bin in npm pack and publish dry runs", () => {
     execFileSync("npx", [...npm, "run", "build"], { shell });
 
-    const publish = spawnSync(
-      "npx",
-      [...npm, "publish", "--dry-run", "--ignore-scripts", "--loglevel=warn"],
-      { encoding: "utf8", shell },
-    );
     const packManifest = firstResult(npmJson(["pack", "--dry-run", "--ignore-scripts"]));
-    const publishManifest = npmJson([
-      "publish",
-      "--dry-run",
-      "--ignore-scripts",
-    ]) as Record<string, PackResult>;
     const packDir = mkdtempSync(join(tmpdir(), "sketchpad-3d-model-pack-"));
 
     try {
@@ -56,6 +47,17 @@ describe("npm package manifest", () => {
         ["-xOf", join(packDir, packed.filename), "package/package.json"],
         { encoding: "utf8" },
       ));
+
+      // The publish dry run asks the registry, and refuses a version that is on it already: between two
+      // releases that is the version in package.json. So it publishes what was packed, under a version
+      // that no release has, and with a tag of its own as npm wants for such a version.
+      execFileSync("tar", ["-xf", join(packDir, packed.filename), "-C", packDir]);
+      const unpacked = join(packDir, "package");
+      const manifestPath = join(unpacked, "package.json");
+      writeFileSync(manifestPath, JSON.stringify({ ...JSON.parse(readFileSync(manifestPath, "utf8")), version: `${packageManifest.version}-dry-run.0` }, null, 2));
+      const dryRun = ["publish", "--dry-run", "--ignore-scripts", "--tag", "dry-run"];
+      const publish = spawnSync("npx", [...npm, ...dryRun, "--loglevel=warn"], { encoding: "utf8", shell, cwd: unpacked });
+      const publishManifest = npmJson(dryRun, unpacked) as Record<string, PackResult>;
 
       expect(publish.status, publish.stderr).toBe(0);
       expect(publish.stderr).not.toContain("bin[sketchpad-3d-model-mcp]");
