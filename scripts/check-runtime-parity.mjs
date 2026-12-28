@@ -20,12 +20,21 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const CAPTURE = fileURLToPath(new URL("capture-mcp-traffic.mjs", import.meta.url));
-const SERVER_LOG = "[sketchpad-3d-model-mcp]";
 const MAX_REPORTED = 40;
 
 // ---------------------------------------------------------------------------
 // Comparison
 // ---------------------------------------------------------------------------
+
+/**
+ * stderr without the stack traces of the exceptions that tmcp logs. Each runtime
+ * formats those its own way, but always indented, and words its own TypeErrors.
+ */
+function withoutStackTraces(lines) {
+  return lines
+    .filter((line) => !/^(\s|\}?$)/.test(line))
+    .map((line) => line.replace(/( JSON-RPC method: TypeError: ).*/, "$1<exception>"));
+}
 
 /** The part of a capture that has to be the same on every runtime. */
 function comparable(capture) {
@@ -50,8 +59,7 @@ function comparable(capture) {
         {
           exchanges: Object.fromEntries(s.exchanges.map((e, i) => [`${i + 1}. ${e.label}`, { send: walk(e.send), receive: walk(e.receive.map(message)) }])),
           exit: s.exit,
-          // tmcp also logs exceptions here, whose stack traces look different on each runtime.
-          log: s.stderr.filter((line) => line.startsWith(SERVER_LOG)),
+          stderr: withoutStackTraces(s.stderr),
         },
       ]),
     ),
@@ -119,7 +127,9 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.length === 2) {
     const [first, second] = args.map((file) => ({ name: file, capture: JSON.parse(readFileSync(file, "utf8")) }));
-    return compare(first, second);
+    const failed = [first, second].filter(({ capture }) => capture.problems.length);
+    for (const { name, capture } of failed) console.error(`✗ The capture in ${name} failed:\n${capture.problems.join("\n")}\n`);
+    return compare(first, second) && !failed.length;
   }
   if (args.length) {
     console.error("Usage: node scripts/check-runtime-parity.mjs [<a.json> <b.json>]");

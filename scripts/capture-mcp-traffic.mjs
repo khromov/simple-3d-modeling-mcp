@@ -18,7 +18,7 @@
  *
  * Each call also has an expected outcome (result, isError result, JSON-RPC
  * error, or no reply). The script exits with 1 when an outcome differs, a
- * tool the server lists is never called successfully, a request goes unanswered, the server prints non-JSON to stdout, or a server
+ * tool the server lists is never called successfully, a request goes unanswered, the server prints non-JSON to stdout or anything after its last reply, or a server
  * process exits non-zero, so CI also runs it as a stdio
  * smoke test (on Node, on Bun, and against the bundled .mcpb). It stops at the
  * first unanswered request instead of waiting out every timeout.
@@ -33,7 +33,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { inflateSync } from "node:zlib";
+import { crc32, inflateSync } from "node:zlib";
 import AdmZip from "adm-zip";
 
 const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { runtime: { type: "string" } } });
@@ -58,7 +58,10 @@ const sha = (buf) => createHash("sha256").update(buf).digest("hex").slice(0, 16)
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-/** Hashes every chunk of a PNG or APNG, with the image data inflated. The scanlines stay filtered. */
+/**
+ * Hashes every chunk of a PNG or APNG, with the image data inflated. The scanlines stay filtered.
+ * The checksums cover the compressed bytes, so they are verified instead of hashed.
+ */
 function pngDigest(bytes) {
   const hash = createHash("sha256");
   let size = "";
@@ -67,6 +70,7 @@ function pngDigest(bytes) {
     const length = bytes.readUInt32BE(off);
     const type = bytes.toString("latin1", off + 4, off + 8);
     const data = bytes.subarray(off + 8, off + 8 + length);
+    if (bytes.readUInt32BE(off + 8 + length) !== crc32(bytes.subarray(off + 4, off + 8 + length))) throw new Error(`the ${type} chunk of a PNG has a wrong checksum`);
     hash.update(type);
     if (type === "IDAT" || type === "fdAT") {
       // The server writes one chunk per frame; fdAT starts with a 4-byte sequence number.
@@ -131,7 +135,9 @@ function startSession(outDir, browser) {
   const inbox = [];
   const waiters = [];
   const stderr = [];
-  createInterface({ input: child.stdout }).on("line", (line) => {
+  const stdout = createInterface({ input: child.stdout });
+  const stdoutClosed = new Promise((r) => stdout.on("close", r));
+  stdout.on("line", (line) => {
     let msg;
     try {
       msg = JSON.parse(line);
@@ -196,12 +202,14 @@ function startSession(outDir, browser) {
       child.stdin.write(line + "\n");
       return { send: line, receive: await until((box) => box.length > 0, 2000) };
     },
+    /** Ends the session. `unread` is what the server wrote after the last reply. */
     async close() {
       child.stdin.end();
       const timer = setTimeout(() => child.kill("SIGKILL"), 5000);
       const exit = await exited;
       clearTimeout(timer);
-      return { exit, stderr };
+      await stdoutClosed;
+      return { exit, stderr, unread: inbox.splice(0) };
     },
   };
 }
@@ -371,8 +379,8 @@ async function main() {
   mkdirSync(outDir);
   const browser = CAN_FAKE_BROWSER ? fakeBrowser(tempDir) : undefined;
   const normalize = makeNormalizer(outDir);
-  const transcript = { entry, sessions: [] };
   const problems = [];
+  const transcript = { entry, problems, sessions: [] };
 
   /** Returns why an exchange doesn't match `expect` ("result" | "isError" | "error" | "none" | "any"), or undefined. */
   const mismatch = (ex, expect) => {
@@ -417,7 +425,8 @@ async function main() {
       process.stderr.write(`[${name}] ✗ aborted: ${e.message}\n`);
       completed = false;
     }
-    const { exit, stderr } = await s.close();
+    const { exit, stderr, unread } = await s.close();
+    if (unread.length) problems.push(`[${name}] unexpected output after the last reply: ${JSON.stringify(unread).slice(0, 200)}`);
     if (exit.code !== 0) problems.push(`[${name}] server exited with ${JSON.stringify(exit)}`);
     transcript.sessions.push({ name, exchanges, exit, stderr: normalize(stderr) });
     return completed;
