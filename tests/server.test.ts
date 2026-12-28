@@ -380,9 +380,10 @@ describe("MCP server", () => {
     const lockedFolder = join(outDir, "locked");
     mkdirSync(lockedFolder, { mode: 0o500 });
     try {
-      const read = await call("read_scad_file", { path: locked });
-      expect(read.isError).toBe(true);
-      expect(textOf(read)).toMatch(/^Could not read .*locked\.scad: EACCES: permission denied/);
+      for (const read of [await call("read_scad_file", { path: locked }), await call("render", { file: locked }), await call("validate", { file: locked })]) {
+        expect(read.isError).toBe(true);
+        expect(textOf(read)).toMatch(/^Could not read .*locked\.scad: EACCES: permission denied/);
+      }
       for (const r of [
         await call("save_scad_file", { path: locked, code: "cube(2);", overwrite: true }),
         await call("export", { code: "cube(1);", path: "locked/part.stl" }),

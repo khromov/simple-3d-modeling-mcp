@@ -63,7 +63,11 @@ export function prepareSource(input: SourceInput, missing: string[] = []): Prepa
     }
     if (!isFile) throw new UserError(`${path} is a folder, not a .scad file.`);
     if (size > MAX_MAIN_BYTES) throw new UserError(`${path} is too large (${size} bytes).`);
-    code = readFileSync(path, "utf8");
+    try {
+      code = readFileSync(path, "utf8");
+    } catch (e) {
+      throw new UserError(`Could not read ${path}: ${(e as Error).message}`); // no permission, mostly
+    }
   } else {
     code = input.code!;
   }
