@@ -259,6 +259,18 @@ describe("WasmEngine", () => {
     expect(await engine.version()).toMatch(/\d{4}\.\d{2}\.\d{2}/);
   });
 
+  it("asks for the version again when it could not find it out", async () => {
+    const flaky = new WasmEngine({ workers: 1 });
+    try {
+      const pool = (flaky as unknown as { pool: { run(...args: unknown[]): Promise<unknown> } }).pool;
+      vi.spyOn(pool, "run").mockRejectedValueOnce(new Error("worker crashed"));
+      expect(await flaky.version()).toBe("unknown (worker crashed)");
+      expect(await flaky.version()).toMatch(/\d{4}\.\d{2}\.\d{2}/);
+    } finally {
+      await flaky.dispose();
+    }
+  });
+
   it("ends the jobs that are running or waiting when it is disposed", async () => {
     const other = new WasmEngine({ workers: 1 });
     const slow = "function f(n, a = 0) = n == 0 ? a : f(n - 1, a + 1); echo(f(1e9)); cube(1);";

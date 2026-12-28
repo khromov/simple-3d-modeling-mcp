@@ -242,7 +242,10 @@ export class WasmEngine extends BaseEngine {
         const m = all.match(/OpenSCAD version\s+\S+/i) ?? all.match(/\d{4}\.\d{2}\.\d{2}|\d+\.\d+(\.\d+)?/);
         return m ? m[0] : all.trim() || "unknown";
       })
-      .catch((e) => `unknown (${(e as Error).message})`);
+      .catch((e) => {
+        this.versionCache = undefined; // ask again next time
+        return `unknown (${(e as Error).message})`;
+      });
     return this.versionCache;
   }
 
