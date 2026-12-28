@@ -132,7 +132,8 @@ class WorkerPool {
       this.slots.map(async (slot) => {
         const w = slot.worker;
         slot.worker = undefined;
-        if (slot.task) this.settle(slot, () => slot.task?.reject(new Error("Engine disposed")));
+        const task = slot.task; // settle() clears it before it calls back
+        if (task) this.settle(slot, () => task.reject(new Error("Engine disposed")));
         if (w) await w.terminate();
       }),
     );

@@ -138,6 +138,15 @@ describe("WasmEngine", () => {
   });
 
   it("enforces a timeout and recovers afterwards", async () => {
+  it("ends the jobs that are running or waiting when it is disposed", async () => {
+    const other = new WasmEngine({ workers: 1 });
+    const slow = "function f(n, a = 0) = n == 0 ? a : f(n - 1, a + 1); echo(f(1e9)); cube(1);";
+    const jobs = [slow, "cube(1);"].map((code) => other.computeMesh(src(code)));
+    await new Promise((r) => setTimeout(r, 300));
+    await other.dispose();
+    for (const r of await Promise.all(jobs)) expect(r).toMatchObject({ ok: false, log: { errors: ["ERROR: Engine disposed"] } });
+  });
+
     const fast = new WasmEngine({ timeoutMs: 1000, workers: 1 });
     try {
       const slow = await fast.computeMesh(src("function f(n, a = 0) = n == 0 ? a : f(n - 1, a + 1); echo(f(1e9)); cube(1);"));
