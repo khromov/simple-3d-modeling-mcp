@@ -41,6 +41,8 @@ export const OPENSCAD_WASM_DIR = join(ASSETS_DIR, "openscad");
 export const RAPIER_MODULE = join(ASSETS_DIR, "rapier", "rapier.mjs");
 /** The browser viewer page, built from viewer/ by Vite (`npm run build:viewer`). */
 export const VIEWER_UI_DIR = join(PACKAGE_ROOT, "dist", "viewer-ui");
+/** The 3D view in the chat: one HTML file, from the same build. */
+export const INLINE_VIEW_FILE = join(PACKAGE_ROOT, "dist", "inline-view", "inline.html");
 
 /** Names of libraries bundled under assets/libraries (e.g. ["BOSL2"]). */
 export function bundledLibraries(): string[] {

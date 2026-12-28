@@ -4,15 +4,15 @@ Guidance for AI coding agents working in this repository.
 
 ## What this is
 
-Sketchpad 3D (`sketchpad-3d-model-mcp` on npm, formerly `@khromov/simple-3d-modeling-mcp`) is an MCP server (stdio) that lets AI assistants write OpenSCAD models, preview them, and export files. OpenSCAD runs bundled as WebAssembly (zero setup, OpenSCAD's official nightly build); an installed OpenSCAD is never used. It also ships a local browser viewer (a Vite + Svelte 5 app in `viewer/`) and a Claude Desktop `.mcpb` bundle.
+Sketchpad 3D (`sketchpad-3d-model-mcp` on npm, formerly `@khromov/simple-3d-modeling-mcp`) is an MCP server (stdio) that lets AI assistants write OpenSCAD models, preview them, and export files. OpenSCAD runs bundled as WebAssembly (zero setup, OpenSCAD's official nightly build); an installed OpenSCAD is never used. It also ships a local browser viewer (a Vite + Svelte 5 app in `viewer/`), a 3D view that clients with MCP Apps show in the chat, and a Claude Desktop `.mcpb` bundle.
 
 ## Commands
 
 ```bash
 npm install
 npm run assets       # populate assets/ (OpenSCAD WASM, fonts, BOSL2) — needs network the first time
-npm run build        # clean dist/, fetch assets, build the viewer page (Vite → dist/viewer-ui), compile with tsc
-npm run build:viewer # only the viewer page
+npm run build        # clean dist/, fetch assets, build the viewer page and the view for the chat (Vite → dist/viewer-ui, dist/inline-view), compile with tsc
+npm run build:viewer # only the viewer page and the view for the chat
 npm run dev:viewer   # viewer UI with hot reload, against a real ViewerServer seeded with sample models
 npm run typecheck    # sources (tsconfig.json), tests (tsconfig.test.json), viewer (svelte-check)
 npm test             # vitest; runs `npm run assets` and `npm run build:viewer` first
@@ -57,6 +57,7 @@ src/physics/            table: Rapier world (world.ts, also runs in the page), c
 src/geometry/           Mesh type, OFF/STL parsers, stats, STL/OBJ/OFF/3MF writers, minimal zip
 src/rendering/          camera conventions, software rasteriser, previews (single/multiview/turntable), PNG/APNG codec, bitmap font
 src/viewer/             local HTTP + WebSocket viewer server (serves dist/viewer-ui, mesh/STL/3MF, slicer launch, version history); lab-routes.ts has the /lab/ endpoints
+src/inline/             the 3D view in the chat (MCP Apps), server side: which clients have it, the page, the models it can load; protocol.ts is shared with the view
 viewer/                 the viewer page: Vite + Svelte 5 npm workspace, built into dist/viewer-ui (three.js bundled)
   src/App.svelte        state and layout: WebSocket connection, current model, theme, model colour
   src/app.css           design tokens (light "paper" / dark "blueprint" themes), fonts, shared .btn/.tag styles
@@ -68,6 +69,8 @@ viewer/                 the viewer page: Vite + Svelte 5 npm workspace, built in
   src/lib/scene.ts      three.js scene: model, edges, grid, axes, lights, orbit camera
   src/lib/mesh.ts       decodes the server's binary mesh (encodeViewerMesh in src/viewer/viewer-server.ts)
   src/lib/protocol.ts   WebSocket message types the server sends
+  src/inline/           the view in the chat: host.ts talks to the client (postMessage), load.ts gets the meshes; reuses Viewport.svelte.
+                        Built from inline.html by vite.inline.config.ts into one file
   dev/sample-server.ts  `npm run dev:viewer` backend (loaded by vite.config.ts through Vite's module runner)
 scripts/fetch-assets.mjs  builds assets/ (OpenSCAD WASM, fonts, BOSL2; git-ignored, shipped in the npm package and .mcpb)
 scripts/build-mcpb.sh   bundle layout: server/{dist,assets,node_modules,package.json}
@@ -95,6 +98,12 @@ Request flow: a tool handler calls `prepareSource({ code | file })`, then `Model
 - **Code shared with the page** (`src/lab/{types,colors,report}.ts`, `src/physics/world.ts` and what they import) must not use Node APIs. `world.ts` takes the Rapier module as an argument: the server loads `assets/rapier`, the page bundles its own copy.
 - **File safety**: `export` never overwrites unless `overwrite: true`, and the path extension must match the format. A file that must not replace another is created exclusively (`flag: "wx"`), so that a link pointing nowhere counts as taken too. An export `path` that is a folder gets the default file name inside it. `read_scad_file` and `save_scad_file` only accept `.scad`. Relative paths resolve against the export folder, never the process cwd.
 - **Viewer security**: it binds to `127.0.0.1`, checks the Host header on every request and the Origin on WebSocket and POST, and serves only the files of the built page, with three.js bundled in (no CDN). The page's CSP allows scripts and styles from `'self'` only (plus `'wasm-unsafe-eval'`, which lets Rapier's WebAssembly compile but no `eval()`), so the UI must not use inline `<script>`, `<style>` or `style="…"` attributes. Keep all of this when changing the viewer.
+- **3D view in the chat** ([MCP Apps](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx)): the client loads `ui://sketchpad-3d/view.html` into a sandbox and passes it the tool's result.
+  - Ask `showsInline()` in `server.ts` whether the client has it, inside the request: newer clients (Claude Desktop) send their capabilities with every request and never call `initialize`. For those clients the browser only opens through `open_viewer`. For all others nothing may change, and `read_preview_mesh` must stay out of `tools/list`, or the AI would see it.
+  - A tool shows its model by having `_meta: SHOWS_MODEL` and by adding `preview(version)` to its result. Data for the view goes into the result's `_meta`: some clients give `structuredContent` to the AI. Meshes only go through `read_preview_mesh`, gzipped and in pieces, because clients refuse results over 1 MB. It does not wait in the queue of `handle()`: it only reads memory.
+  - The page has to be one file that loads nothing: the default CSP of the spec blocks all network access, `blob:` and `data:` fonts. The build fails if something is left outside the HTML.
+  - A chat can hold dozens of these views. Browsers keep about 16 WebGL contexts, so `ViewerScene` reports a lost one once it is on screen again, and the view makes a new scene. If anything fails, the view shows the tool's picture, so tools that show a model must keep returning one.
+  - To try it, use the [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host) of the spec. It needs an HTTP bridge to this server, and `capabilities.extensions` added to its `Client`, since it does not say that it supports MCP Apps.
 - **Viewer page** (`viewer/`): an npm workspace with its own devDependencies. svelte-check reads `.svelte` files with TypeScript 7 through `@sveltejs/ts-content-mapper` (`contentMappers` in `viewer/tsconfig.json`). The three.js code lives in `src/lib/scene.ts`; components drive it through `$effect`. If you change what the server sends (`encodeViewerMesh`, `updateMessage`, `GET /source/:version`), update `src/lib/mesh.ts` / `src/lib/protocol.ts`; `tests/viewer/viewer-ui.test.ts` round-trips the mesh format. The page connects its WebSocket to `/ws` (the server accepts any path), so the dev proxy can tell it apart from Vite's own. The WebGL canvas is transparent and the page paints the paper behind it, so the grid, edge and axis colours in `scene.ts` (`THEMES`) are matched to the tokens in `src/app.css`; change them together. Icons come from `@lucide/svelte` (import each icon from `@lucide/svelte/icons/<name>`); fonts are bundled from `@fontsource` packages, since the CSP only allows the page's own origin. Colours that vary per item (swatches) are SVG `fill` attributes, not inline styles.
 - The package-root lookup in `paths.ts` matches the package name with a regex; update it if the package is renamed.
 
@@ -104,7 +113,7 @@ Request flow: a tool handler calls `prepareSource({ code | file })`, then `Model
 2. Model tools take `code` or `file` (`sourceShape`) plus `params` (`paramsSchema`), and go through `ModelService` so the cache is shared.
 3. Update the `tools` list in `mcpb/manifest.json`, the Tools table in `README.md`, and the expected tool list in `tests/server.test.ts`.
 4. Add MCP-level tests in `tests/server.test.ts`; they use a `@tmcp/transport-in-memory` session and the real WASM engine.
-5. Add calls to `mainSession()` in `scripts/capture-mcp-traffic.mjs`, at least one of them successful, or the smoke test and the Node/Bun parity check fail. If a result contains something that changes from run to run (a duration, a port), mask it in `makeNormalizer()`.
+5. Add calls to `mainSession()` in `scripts/capture-mcp-traffic.mjs`, at least one of them successful, or the smoke test and the Node/Bun parity check fail. What only clients with the 3D view in the chat get is in `inlineViewSession()`. If a result contains something that changes from run to run (a duration, a port), mask it in `makeNormalizer()`.
 
 ## Tests
 
@@ -117,7 +126,7 @@ Request flow: a tool handler calls `prepareSource({ code | file })`, then `Model
 
 - `assets/` is generated. OpenSCAD's official WebAssembly build (`assets/openscad/`: `openscad.mjs` glue + `openscad.wasm`) is the "web" zip from `files.openscad.org/snapshots`, pinned by snapshot date **and** SHA-256 in `scripts/fetch-assets.mjs`. Use the `-WebAssembly-web.zip`, not `-node.zip` (a CLI with host filesystem access that ignores `OPENSCADPATH`). Snapshots are pruned after some months, so bump the pin when it disappears. The newest day's snapshot can still be rebuilt under the same name, which changes its checksum, so pin one that is a few days old; snapshots from 2026.09 on have no AMF export. BOSL2 is pinned by tag **and** SHA-256 too; when bumping either, update both values. Fonts come from the `dejavu-fonts-ttf` devDependency, and `assets/rapier/` (one ES module with the WASM inside) from the `@dimforge/rapier3d-simd-compat` devDependency, which stays out of `dependencies` because the npm package is 15 MB; keep its version the same in the root and `viewer/`. It is the SIMD build: about 2 to 4 times faster where a part made of many hulls touches the table, with little gain where two such parts touch each other. The Try it tab needs a browser with WebAssembly SIMD (Safari 16.4 or newer). three.js is a devDependency of the `viewer/` workspace and is bundled into `dist/viewer-ui`, not copied into `assets/`; Vite writes the license texts of everything it bundles to `dist/viewer-ui/THIRD-PARTY-LICENSES.md` (`build.license`). The script skips work when `assets/manifest.json` matches.
 - Runtime dependencies end up in the `.mcpb` bundle; keep them minimal. The MCP layer is [tmcp](https://tmcp.io) (`tmcp`, `@tmcp/transport-stdio`). Capabilities are declared explicitly in `createServer`; registering a tool or resource does not add one. Tool schemas go through `ZodInputSchemaAdapter` in `server.ts` (`z.toJSONSchema` with `io: "input"`, so no `additionalProperties: false`, as the MCP SDK sent them).
-- **Tool calls run one at a time, in the order they arrive**: the queue is in `handle()` (`server.ts`), because `@tmcp/transport-stdio` starts a session's requests in parallel since 0.5.2. Without it, a render can miss the save sent just before it, two exports can pick the same free file name, the viewer can end on an older model, and two OpenSCAD jobs at once sometimes crash Node 26 (SIGILL in a WASM worker; not seen on 22 and 24). So register every tool through `handle()`, and inside one tool call do not start a second job in a WASM worker (OpenSCAD or Rapier) before the first is done. `ping`, `tools/list` and resources are not queued, but cancelling a tool call does not free the queue.
+- **Tool calls run one at a time, in the order they arrive**: the queue is in `handle()` (`server.ts`), because `@tmcp/transport-stdio` starts a session's requests in parallel since 0.5.2. Without it, a render can miss the save sent just before it, two exports can pick the same free file name, the viewer can end on an older model, and two OpenSCAD jobs at once sometimes crash Node 26 (SIGILL in a WASM worker; not seen on 22 and 24). So register every tool through `handle()` (`read_preview_mesh` is the exception, see above), and inside one tool call do not start a second job in a WASM worker (OpenSCAD or Rapier) before the first is done. `ping`, `tools/list` and resources are not queued, but cancelling a tool call does not free the queue.
 - `build-mcpb.sh` installs with `--omit=dev --omit=optional`: valibot (a tmcp dependency) has an optional peer on `typescript`, which npm would otherwise ship because it is also our devDependency. The `mcpb` packer is a devDependency so that the lockfile pins it with everything it depends on; do not go back to `npx @anthropic-ai/mcpb`, since the release job runs it with the right to publish. `overrides` in `package.json` replaces two of its dependencies that have security advisories (`tmp`, zod 3).
 
 ## Releases
