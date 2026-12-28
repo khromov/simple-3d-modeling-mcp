@@ -289,6 +289,9 @@ async function mainSession(s, rec, { browser }) {
   // Simple informational tools
   await call("ok", "get_version");
   await call("ok", "list_libraries");
+  await call("by name", "library_docs", { query: "threaded_rod" });
+  await call("by words", "library_docs", { query: "snap fit" });
+  await call("no query (schema)", "library_docs", {}, "isError");
   await call("ok", "cheatsheet");
 
   // validate

@@ -68,7 +68,7 @@ check them against what the user asked for.
   attach / position / anchor=TOP|BOTTOM|LEFT|RIGHT|FRONT|BACK — place parts relative to each other
   include <BOSL2/threading.scad>   threaded_rod(d=10, l=20, pitch=1.5)
   include <BOSL2/screws.scad>      screw("M3", length=10)   screw_hole("M3", length=10)
-  Docs: https://github.com/BelfrySCAD/BOSL2/wiki
+  Everything else, with all arguments: call library_docs with a name (threaded_rod), words (snap fit) or a file (gears.scad)
 
 ## Tips for AI-generated models
   - Put dimensions in named variables at the top; use \`params\` to try variations without editing code

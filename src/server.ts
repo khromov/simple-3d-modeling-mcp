@@ -27,6 +27,7 @@ import { describePrint, describeResult, describeSetup, materialTable } from "./l
 import { changePrint, loadSchema, printSchema, supportSchema } from "./lab/setup.js";
 import type { StressSetup, Vec3 } from "./lab/types.js";
 import { launch } from "./launch.js";
+import { bundledLibraryDocs } from "./library-docs.js";
 import { ModelService, type Model } from "./model-service.js";
 import { bundledLibraries, bundledLibraryVersion, PACKAGE_NAME, PACKAGE_VERSION } from "./paths.js";
 import { PhysicsService } from "./physics/physics-service.js";
@@ -965,6 +966,23 @@ export function createServer(opts: CreateServerOptions): AppServer {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => ({ content: [text(OPENSCAD_CHEATSHEET)] }),
+  );
+
+  // -- library_docs -----------------------------------------------------------
+
+  server.tool(
+    {
+      name: "library_docs",
+      title: "Look up BOSL2",
+      description:
+        "Look up the bundled BOSL2 library in its own documentation, which matches the bundled version. A name such as threaded_rod or cuboid gives its usage, arguments, examples and the include lines it needs; so does a term its text refers to, such as \"Specifying Edges\". Other words search the library, e.g. \"snap fit\" or \"worm gear\". A file name such as gears.scad lists what is in it, and BOSL2 lists the files. Check here before using a BOSL2 module you don't know by heart.",
+      schema: z.object({
+        query: z.string().trim().min(1).max(100).describe('A name, words to search for, or a file name, e.g. "threaded_rod"'),
+        examples: z.boolean().optional().describe("Include every example, which can be long (default false: the first ones)"),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    handle(async ({ query, examples }) => ({ content: [text(bundledLibraryDocs().lookup(query, { examples }))] })),
   );
 
   // -- list_libraries ---------------------------------------------------------

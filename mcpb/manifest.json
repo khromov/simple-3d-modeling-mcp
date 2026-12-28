@@ -104,6 +104,10 @@
       "description": "OpenSCAD and BOSL2 quick reference"
     },
     {
+      "name": "library_docs",
+      "description": "Look up BOSL2 modules: usage, arguments and examples"
+    },
+    {
       "name": "list_libraries",
       "description": "List bundled OpenSCAD libraries"
     },
