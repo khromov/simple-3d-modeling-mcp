@@ -138,6 +138,9 @@ describe("prepareSource", () => {
     expect(() => resolveScadPath("relative.scad")).toThrow(/absolute/);
     expect(() => resolveScadPath("/etc/hosts")).toThrow(/not a .scad/);
     expect(() => prepareSource({ file: join(dir, "missing.scad") })).toThrow(/not found/);
+    mkdirSync(join(dir, "folder.scad"));
+    expect(() => prepareSource({ file: join(dir, "folder.scad") })).toThrow(UserError);
+    expect(() => prepareSource({ file: join(dir, "folder.scad") })).toThrow(/is a folder/);
   });
 
   it("collects include/use/import dependencies recursively and hashes their contents", () => {

@@ -53,11 +53,15 @@ export function prepareSource(input: SourceInput, missing: string[] = []): Prepa
   if (hasFile) {
     path = resolveScadPath(input.file!);
     let size: number;
+    let isFile: boolean;
     try {
-      size = statSync(path).size;
+      const stat = statSync(path);
+      size = stat.size;
+      isFile = stat.isFile();
     } catch {
       throw new UserError(`File not found: ${path}`);
     }
+    if (!isFile) throw new UserError(`${path} is a folder, not a .scad file.`);
     if (size > MAX_MAIN_BYTES) throw new UserError(`${path} is too large (${size} bytes).`);
     code = readFileSync(path, "utf8");
   } else {
