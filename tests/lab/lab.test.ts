@@ -35,6 +35,17 @@ describe("Lab", () => {
     expect(sent).toEqual([{ type: "stress-setup", version: 2, setup: edited }]);
   });
 
+  it("does not take a setup that is saved unchanged for the last one edited", () => {
+    lab.setSetup(1, { ...defaultSetup(), temperature: 25 });
+    lab.setSetup(2, { ...defaultSetup(), temperature: 40 });
+    lab.setSetup(1, structuredClone(lab.setup(1)));
+    expect(lab.setup(3).temperature).toBe(40);
+    // Nor does running the defaults count as having set something up.
+    const untouched = new Lab(runner);
+    untouched.setSetup(1, structuredClone(untouched.setup(1)));
+    expect(untouched.hasEditedSetup).toBe(false);
+  });
+
   it("reports progress and the result", async () => {
     const run = lab.run(model(1));
     runner.runs[0].progress(0.5);

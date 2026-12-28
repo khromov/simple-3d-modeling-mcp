@@ -62,8 +62,8 @@ export class Lab {
     const entry = this.entry(version);
     const changed = JSON.stringify(entry.setup) !== JSON.stringify(setup);
     entry.setup = setup;
+    if (!changed) return; // saved as it was: not an edit, so newer versions go on starting from the last real one
     this.lastEdited = setup;
-    if (!changed) return;
     this.onMessage({ type: "stress-setup", version, setup });
     // The old result no longer belongs to what is on screen.
     entry.abort?.abort(new UserError("The setup was changed in the viewer while the test was running. Read it with stress_setup, then run the test again."));
