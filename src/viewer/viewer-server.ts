@@ -224,8 +224,7 @@ export class ViewerServer {
       const wss = new WebSocketServer({
         server,
         maxPayload: 64 * 1024,
-        verifyClient: ({ req, origin }: { req: IncomingMessage; origin?: string }) =>
-          this.allowedHost(req.headers.host) && this.allowedOrigin(origin || undefined),
+        verifyClient: ({ req }: { req: IncomingMessage }) => this.allowedHost(req.headers.host) && this.allowedOrigin(req.headers.origin),
       });
       wss.on("connection", (ws) => this.onConnection(ws));
 

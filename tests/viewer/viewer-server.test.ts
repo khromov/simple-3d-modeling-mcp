@@ -114,12 +114,20 @@ describe("ViewerServer", () => {
   it("rejects WebSocket connections from other origins", async () => {
     server = new ViewerServer();
     const url = await server.start();
-    const ws = new WebSocket(url.replace("http", "ws"), { origin: "https://evil.example" });
-    const status = await new Promise<number>((resolve) => {
-      ws.on("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0));
-      ws.on("open", () => resolve(101));
-    });
-    expect(status).not.toBe(101);
+    const connect = (options: ConstructorParameters<typeof WebSocket>[2]) => {
+      const ws = new WebSocket(url.replace("http", "ws"), options);
+      return new Promise<number>((resolve) => {
+        ws.on("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0));
+        ws.on("open", () => {
+          ws.close();
+          resolve(101);
+        });
+      });
+    };
+    expect(await connect({ origin: "https://evil.example" })).not.toBe(101);
+    expect(await connect({ headers: { Origin: "" } })).not.toBe(101); // as for a POST: an Origin that is there must be ours
+    expect(await connect({ origin: url })).toBe(101);
+    expect(await connect({})).toBe(101); // a program, not a web page
   });
 
   it("rejects cross-origin POSTs to the slicer endpoint", async () => {
