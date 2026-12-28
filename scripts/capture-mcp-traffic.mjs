@@ -329,6 +329,8 @@ async function mainSession(s, rec, { browser }) {
   await call("place off the model", "stress_test", { code: shelf, supports: held, loads: [{ at: { point: [0, 0, 500] }, force: [0, 0, -5] }], quality: "fast" }, "isError");
   await call("unknown plastic (schema)", "stress_test", { code: shelf, print: { material: "wood" } }, "isError");
   await call("after a test", "stress_setup");
+  await call("no page open", "switch_viewer_tab", { tab: "stress" });
+  await call("unknown tab (schema)", "switch_viewer_tab", { tab: "table" }, "isError");
 
   // export
   await call("3mf with title", "export", { code: 'color("red") cube(10);', format: "3mf", title: "Red cube" });

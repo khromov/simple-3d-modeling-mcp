@@ -96,6 +96,10 @@
       "description": "Open the interactive 3D viewer in the browser"
     },
     {
+      "name": "switch_viewer_tab",
+      "description": "Switch the viewer to its Model, Try it or Stress tab"
+    },
+    {
       "name": "cheatsheet",
       "description": "OpenSCAD and BOSL2 quick reference"
     },

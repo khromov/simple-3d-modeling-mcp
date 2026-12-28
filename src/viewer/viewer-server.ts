@@ -137,6 +137,9 @@ async function listUiFiles(dir: string, prefix = ""): Promise<Map<string, string
   return files;
 }
 
+/** The tabs of the page; "table" is labelled Try it. */
+export type ViewerTab = "model" | "table" | "stress";
+
 export interface ViewerServerOptions {
   maxVersions?: number;
   /** Directory of the built viewer page (default: dist/viewer-ui in this package). */
@@ -157,6 +160,8 @@ export class ViewerServer {
   private readonly _uiCache = new Map<string, Buffer>();
   /** The version a page asked for last; undefined while pages follow the newest. */
   private _selected: number | undefined;
+  /** A tab asked for while no page was connected; the next page to connect starts there. */
+  private _pendingTab: ViewerTab | undefined;
   readonly state: ViewerState;
   readonly lab: Lab;
 
@@ -391,6 +396,10 @@ export class ViewerServer {
       this._selected = undefined; // a page that opens or reloads starts at the newest version
       this.sendModel(ws, latest);
     }
+    if (this._pendingTab) {
+      ws.send(JSON.stringify({ type: "show-mode", mode: this._pendingTab }));
+      this._pendingTab = undefined;
+    }
     ws.on("message", (data) => {
       try {
         const msg = JSON.parse(data.toString());
@@ -424,6 +433,17 @@ export class ViewerServer {
       this.broadcast(msg);
     }
     return entry;
+  }
+
+  /**
+   * Switches connected pages to a tab. Without one, the next page to connect
+   * starts there. Returns whether there was a page to switch.
+   */
+  showTab(tab: ViewerTab): boolean {
+    const connected = this._clients.size > 0;
+    this._pendingTab = connected ? undefined : tab;
+    if (connected) this.broadcast(JSON.stringify({ type: "show-mode", mode: tab }));
+    return connected;
   }
 
   private broadcast(message: string): void {

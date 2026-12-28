@@ -700,7 +700,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       name: "stress_test",
       title: "Test strength and bending",
       description:
-        "Simulate a load on the 3D-printed model: will it break, how far does it bend, and how much does it sag when the load stays on for days to years (PLA creeps a lot). Accounts for plastic, walls, infill and print direction. Returns a safety factor, stress, bending, sag over time and a picture of the bent part. Anything you leave out keeps the setup shown in the viewer, which the user can edit by clicking faces; call stress_setup to read it.",
+        "Simulate a load on the 3D-printed model: will it break, how far does it bend, and how much does it sag when the load stays on for days to years (PLA creeps a lot). Accounts for plastic, walls, infill and print direction. Returns a safety factor, stress, bending, sag over time and a picture of the bent part. Anything you leave out keeps the setup shown in the viewer, which the user can edit by clicking faces; call stress_setup to read it. The viewer gets the setup and the result but stays on its tab; switch_viewer_tab shows them to the user.",
       schema: z.object({
         ...sourceShape,
         supports: z.array(supportSchema).min(1).max(32).optional().describe(`What the part is attached to. A side stands for a surface of the room: bottom = floor, top = ceiling, left/right/front/back = walls. at: ${PLACES}`),
@@ -736,7 +736,6 @@ export function createServer(opts: CreateServerOptions): AppServer {
       if (setup.loads.length === 0 && !setup.ownWeight) throw new UserError("There is nothing to test: add a load, or set ownWeight to true.");
       viewer.lab.check(version, setup); // before it replaces what the user set up
       viewer.lab.setSetup(version.version, setup);
-      viewer.lab.show("stress");
 
       const result = await viewer.lab.run(version);
       const { png, exaggeration } = renderStressPng(result, {
@@ -817,6 +816,46 @@ export function createServer(opts: CreateServerOptions): AppServer {
       openUrl(url);
       return {
         content: [text(`Interactive 3D viewer: ${url}\n\nControls: drag to rotate, scroll to zoom, right-drag to pan. It updates automatically on each render.`)],
+      };
+    }),
+  );
+
+  // -- switch_viewer_tab ------------------------------------------------------
+
+  const TABS = {
+    model: { mode: "model", label: "Model" },
+    try_it: { mode: "table", label: "Try it" },
+    stress: { mode: "stress", label: "Stress" },
+  } as const;
+
+  server.tool(
+    {
+      name: "switch_viewer_tab",
+      title: "Switch the viewer's tab",
+      description:
+        "Switch the 3D viewer in the user's browser to another tab. No other tool does this, so use it when you want the user to see something there, e.g. the result of a stress_test. It changes what the user is looking at, so don't switch without a reason.",
+      schema: z.object({
+        tab: z
+          .enum(["model", "try_it", "stress"])
+          .describe("model: the model with dimensions, history, code and export. try_it: play with the model on a table by hand. stress: the force test's setup and result."),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    handle(async ({ tab }) => {
+      const { mode, label } = TABS[tab];
+      if (mode !== "model") {
+        const version = viewer.focused;
+        if (!version) throw new UserError(`There is no model yet, so the ${label} tab has nothing to show. Render the model first.`);
+        if (version.is2D) throw new UserError(`The current model is a 2D design, which only the Model tab can show. linear_extrude() it to use the ${label} tab.`);
+      }
+      return {
+        content: [
+          text(
+            viewer.showTab(mode)
+              ? `The viewer now shows the ${label} tab.`
+              : `The viewer is not open in a browser. It will start on the ${label} tab when it is opened; call open_viewer to open it now.`,
+          ),
+        ],
       };
     }),
   );

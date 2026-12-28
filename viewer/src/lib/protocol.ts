@@ -49,7 +49,7 @@ export interface StressStatusMessage {
   status: StressStatus;
 }
 
-/** The AI ran a test: bring the page to where its result shows. */
+/** The AI asked for another tab (switch_viewer_tab). */
 export interface ShowMode {
   type: "show-mode";
   mode: "model" | "table" | "stress";

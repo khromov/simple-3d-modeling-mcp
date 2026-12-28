@@ -93,6 +93,7 @@ Requires Node.js 22, 24 or 26 (LTS), or Bun 1.5.0 or newer. To run it on Bun, us
 | `stress_setup` | Reads the force test the user set up in the viewer, the last result, and the supported plastics |
 | `validate` | Fast check for syntax errors, failed `assert()`s and unknown variables |
 | `open_viewer` | Open the interactive 3D viewer in the browser |
+| `switch_viewer_tab` | Switch the viewer to its Model, Try it or Stress tab. It never changes tabs on its own. |
 | `save_scad_file` | Save OpenSCAD source to a `.scad` file |
 | `read_scad_file` | Read a `.scad` file |
 | `list_libraries` | Bundled libraries (BOSL2) |
@@ -133,7 +134,7 @@ The viewer listens on `127.0.0.1` only and rejects requests from other web pages
 
 ## Physics Lab
 
-The viewer has three modes, switched at the top: **Model**, **Try it** and **Stress**. The AI can run the same tests itself with `physics_test` and `stress_test`. Both modes share the print settings (plastic, walls, top/bottom layers, infill, print direction).
+The viewer has three modes, switched at the top: **Model**, **Try it** and **Stress**. The AI can run the same tests itself with `physics_test` and `stress_test`. The page stays on the mode you are in, unless you ask the AI to show you another one. Both modes share the print settings (plastic, walls, top/bottom layers, infill, print direction).
 
 ### Try it
 

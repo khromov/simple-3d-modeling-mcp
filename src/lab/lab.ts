@@ -25,8 +25,7 @@ export interface LabModel {
 
 export type LabMessage =
   | { type: "stress-setup"; version: number; setup: StressSetup }
-  | { type: "stress-status"; version: number; status: StressStatus }
-  | { type: "show-mode"; mode: "model" | "table" | "stress" };
+  | { type: "stress-status"; version: number; status: StressStatus };
 
 /** Results carry a display mesh of a few MB each. */
 const MAX_RESULTS = 8;
@@ -120,10 +119,6 @@ export class Lab {
     } finally {
       if (entry.abort === abort) entry.abort = undefined;
     }
-  }
-
-  show(mode: "model" | "table" | "stress"): void {
-    this.onMessage({ type: "show-mode", mode });
   }
 
   async dispose(): Promise<void> {
