@@ -59,6 +59,8 @@ export function movement(mm: number): string {
   return mm >= 10 ? mm.toFixed(1) : mm >= 0.01 ? mm.toFixed(2) : mm.toPrecision(1);
 }
 
+/** A strength or stiffness in MPa. One worked out from a custom value has more digits than mean anything. */
+const mpa = (v: number) => (v >= 100 ? Math.round(v) : Number(v.toPrecision(3)));
 const times = (s: number) => (s >= 100 ? "100× or more" : `${s.toFixed(s < 10 ? 1 : 0)}×`);
 
 export const SMALL_PRINT =
@@ -131,7 +133,7 @@ export function describeResult(setup: StressSetup, summary: StressSummary, exagg
   const parts = [
     `${word}: ${text}`,
     [
-      `Highest stress: ${maxStress.value.toPrecision(3)} MPa at ${list(maxStress.at)} (${material.name}: ${material.strength} MPa along the layers, ${material.strengthAcross} MPa across them)`,
+      `Highest stress: ${maxStress.value.toPrecision(3)} MPa at ${list(maxStress.at)} (${material.name}: ${mpa(material.strength)} MPa along the layers, ${mpa(material.strengthAcross)} MPa across them)`,
       `Bends: ${movement(maxDeflection.value)} mm at ${list(maxDeflection.at)}`,
       noForecast
         ? `Sag over time: not given, because ${noForecast}`
