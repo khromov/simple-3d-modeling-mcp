@@ -94,6 +94,15 @@ describe("resolveFaces", () => {
     expect(r.normal[0]).toBeGreaterThan(0.95);
   });
 
+  it("keeps a patch that is wider than a rod on the side that was picked", () => {
+    const r = resolveFaces(cylinder(2, 30, 32), { point: [2, 0, 15], radius: 5 });
+    // Half the way round and about 10 mm tall, not the whole barrel with a normal that points nowhere near +X.
+    expect(r.area).toBeGreaterThan(0.85 * Math.PI * 2 * 10);
+    expect(r.area).toBeLessThan(Math.PI * 2 * 10);
+    expect(r.normal[0]).toBeGreaterThan(0.99);
+    expect(Math.min(...r.positions.filter((_, i) => i % 3 === 0))).toBeGreaterThan(-1e-6);
+  });
+
   it("cuts faces to a box: the last 10 mm of a shelf", () => {
     const r = resolveFaces(plate, { box: { min: [90, 0, 5], max: [100, 40, 5] } });
     expect(r.area).toBeCloseTo(400, 1);
