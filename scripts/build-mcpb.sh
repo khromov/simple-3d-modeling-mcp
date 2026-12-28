@@ -48,7 +48,8 @@ process.stdout.write(JSON.stringify(m, null, 2) + '\n');
 " > "$BUILD_DIR/manifest.json"
 
 echo "→ Packing .mcpb bundle..."
-npx --yes @anthropic-ai/mcpb pack "$BUILD_DIR" "$OUTPUT"
+# From devDependencies, so that the lockfile pins it and all it depends on: releases run this with publish rights.
+npx --no -- mcpb pack "$BUILD_DIR" "$OUTPUT"
 
 rm -rf "$BUILD_DIR"
 
@@ -57,4 +58,4 @@ echo "=== Done! ==="
 echo "Output: $OUTPUT"
 echo "Size: $(du -h "$OUTPUT" | cut -f1)"
 echo ""
-echo "To verify: npx @anthropic-ai/mcpb info $OUTPUT"
+echo "To verify: npx mcpb info $OUTPUT"
