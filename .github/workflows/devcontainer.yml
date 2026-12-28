@@ -5,6 +5,7 @@ on:
     paths:
       - ".devcontainer/**"
       - ".github/workflows/devcontainer.yml"
+      - ".github/tools/devcontainer/**"
       - "package.json"
       - "package-lock.json"
       - "viewer/package.json"
@@ -23,14 +24,17 @@ jobs:
     name: build and test in the dev container
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
 
+      # From a lockfile, so that npm checks its hash.
       - name: Install the devcontainer CLI
-        run: npm install -g @devcontainers/cli@0.90.0
+        run: |
+          npm ci --ignore-scripts --prefix .github/tools/devcontainer
+          echo "$GITHUB_WORKSPACE/.github/tools/devcontainer/node_modules/.bin" >> "$GITHUB_PATH"
 
       # Builds the image with its features and runs postCreateCommand (npm ci && npm run build).
       - name: devcontainer up
