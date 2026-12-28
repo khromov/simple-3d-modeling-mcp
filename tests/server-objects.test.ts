@@ -5,6 +5,8 @@ import { InMemoryTransport, type Session } from "@tmcp/transport-in-memory";
 import type { CallToolResult } from "tmcp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WasmEngine } from "../src/engine/wasm-engine.js";
+import { DEFAULT_FACE_COLOR } from "../src/geometry/mesh.js";
+import { placeMesh } from "../src/lab/objects.js";
 import { PhysicsService } from "../src/physics/physics-service.js";
 import { decodePng } from "../src/rendering/png.js";
 import { createServer, type AppServer } from "../src/server.js";
@@ -12,6 +14,17 @@ import { createServer, type AppServer } from "../src/server.js";
 type Result = CallToolResult<undefined>;
 const textOf = (r: Result) => (r.content ?? []).filter((c) => c.type === "text").map((c) => (c as { text: string }).text).join("\n");
 const imageOf = (r: Result) => Buffer.from(((r.content ?? []).find((c) => c.type === "image") as { data: string }).data, "base64");
+
+describe("placeMesh", () => {
+  it("paints faces without a colour, and keeps how see-through they are", () => {
+    const triangle = { positions: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]), indices: new Uint32Array([0, 1, 2, 0, 1, 2, 0, 1, 2]) };
+    const [r, g, b] = DEFAULT_FACE_COLOR;
+    // As OpenSCAD writes them: no colour, no colour with color(alpha = 0.3), and red.
+    const colors = new Uint8Array([r, g, b, 255, r, g, b, 76, 255, 0, 0, 128]);
+    expect([...placeMesh({ ...triangle, colors }, [0, 0, 0], [0, 0, 0], "#102030").colors!]).toEqual([16, 32, 48, 255, 16, 32, 48, 76, 255, 0, 0, 128]);
+    expect([...placeMesh(triangle, [0, 0, 0], [0, 0, 0], "#102030").colors!].slice(0, 4)).toEqual([16, 32, 48, 255]);
+  });
+});
 
 describe("show_with_model", () => {
   const outDir = mkdtempSync(join(tmpdir(), "s3d-objects-"));
