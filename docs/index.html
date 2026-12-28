@@ -39,14 +39,17 @@
 
   <section aria-labelledby="install">
     <h2 id="install">Add it to your assistant</h2>
-    <p class="intro soft">The commands below need <a href="https://nodejs.org/">Node.js</a> 22, 24 or 26.</p>
+    <div class="intro soft">
+      <p>The commands below need <a href="https://nodejs.org/">Node.js</a> 22, 24 or 26.</p>
+      <p hidden>The commands below need <a href="https://bun.com/">Bun</a> 1.5.0 or newer.</p>
+    </div>
 
     <section class="client" aria-labelledby="claude-code">
       <h3 id="claude-code">Claude Code</h3>
       <div>
         <figure class="code">
           <figcaption><span>Terminal</span></figcaption>
-          <pre><code>claude mcp add <span>--scope user</span> <span>sketchpad-3d --</span> <span>npx -y sketchpad-3d-model-mcp</span></code></pre>
+          <pre><code>claude mcp add <span>--scope user</span> <span>sketchpad-3d --</span> <span data-bun="bunx --bun sketchpad-3d-model-mcp">npx -y sketchpad-3d-model-mcp</span></code></pre>
         </figure>
       </div>
     </section>
@@ -64,9 +67,9 @@
       <div>
         <figure class="code">
           <figcaption><span>Terminal</span></figcaption>
-          <pre><code>codex mcp add <span>sketchpad-3d --</span> <span>npx -y sketchpad-3d-model-mcp</span></code></pre>
+          <pre><code>codex mcp add <span>sketchpad-3d --</span> <span data-bun="bunx --bun sketchpad-3d-model-mcp">npx -y sketchpad-3d-model-mcp</span></code></pre>
         </figure>
-        <p>The Codex CLI, its IDE extension and the ChatGPT desktop app share this setup. In the app you can also use <b>Settings → MCP servers → Add server</b>, with <b>STDIO</b> and the command <code>npx -y sketchpad-3d-model-mcp</code>.</p>
+        <p>The Codex CLI, its IDE extension and the ChatGPT desktop app share this setup. In the app you can also use <b>Settings → MCP servers → Add server</b>, with <b>STDIO</b> and the command <code data-bun="bunx --bun sketchpad-3d-model-mcp">npx -y sketchpad-3d-model-mcp</code>.</p>
       </div>
     </section>
 
@@ -76,7 +79,7 @@
         <p>Run <b>MCP: Add Server</b> from the Command Palette, choose <b>Command (stdio)</b> and enter:</p>
         <figure class="code">
           <figcaption><span>Command</span></figcaption>
-          <pre><code><span>npx -y sketchpad-3d-model-mcp</span></code></pre>
+          <pre><code><span data-bun="bunx --bun sketchpad-3d-model-mcp">npx -y sketchpad-3d-model-mcp</span></code></pre>
         </figure>
         <p>Name it <code>sketchpad-3d</code>, then select <b>Global</b> and <b>Copilot Global</b>.</p>
       </div>
@@ -87,7 +90,7 @@
       <div>
         <figure class="code">
           <figcaption><span>Terminal</span></figcaption>
-          <pre><code>opencode mcp add <span>sketchpad-3d --</span> <span>npx -y sketchpad-3d-model-mcp</span></code></pre>
+          <pre><code>opencode mcp add <span>sketchpad-3d --</span> <span data-bun="bunx --bun sketchpad-3d-model-mcp">npx -y sketchpad-3d-model-mcp</span></code></pre>
         </figure>
       </div>
     </section>
@@ -101,16 +104,16 @@
           <pre><code>{
   "mcpServers": {
     "sketchpad-3d": {
-      "command": "npx",
+      "command": "<span data-bun="bunx">npx</span>",
       "args": [
-        "-y",
+        "<span data-bun="--bun">-y</span>",
         "sketchpad-3d-model-mcp"
       ]
     }
   }
 }</code></pre>
         </figure>
-        <p>If yours asks for a command instead, use <code>npx -y sketchpad-3d-model-mcp</code>.</p>
+        <p>If yours asks for a command instead, use <code data-bun="bunx --bun sketchpad-3d-model-mcp">npx -y sketchpad-3d-model-mcp</code>.</p>
       </div>
     </section>
   </section>
@@ -119,7 +122,12 @@
     <h2 id="try">Then ask for something</h2>
     <figure class="code prompt">
       <figcaption><span>Your first prompt</span></figcaption>
-      <pre>Make me a phone stand</pre>
+      <pre><span class="on">Make me a phone stand</span>
+<span>Design a headphone hook</span>
+<span>I need a shelf bracket</span>
+<span>Make a pot for my cactus</span>
+<span>Make me a cookie cutter</span>
+<span>Design a box with a lid</span></pre>
     </figure>
   </section>
 </main>
@@ -146,7 +154,40 @@
     video.play();
   };
 
-  // Adds a copy button to every code box. Without JavaScript the text is still there to select.
+  // Node.js or Bun: two buttons under the heading. A text that differs on Bun has its Bun form in data-bun.
+  // Without JavaScript the page shows the Node.js commands.
+  const forms = [...document.querySelectorAll("[data-bun]")].map((el) => [el, [el.textContent, el.dataset.bun]]);
+  const notes = document.querySelectorAll(".intro p"), runtime = document.createElement("div");
+  const pick = (chosen) => {
+    for (const [el, texts] of forms) el.textContent = texts[chosen];
+    notes.forEach((note, i) => (note.hidden = i !== chosen));
+    [...runtime.children].forEach((button, i) => button.setAttribute("aria-pressed", i === chosen));
+  };
+  runtime.className = "runtime";
+  runtime.setAttribute("role", "group");
+  runtime.setAttribute("aria-label", "Run it with");
+  ["Node.js", "Bun"].forEach((name, i) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = name;
+    button.onclick = () => pick(i);
+    runtime.append(button);
+  });
+  pick(0);
+  document.querySelector(".intro").prepend(runtime);
+
+  // The prompt box shows one prompt after another, and waits while the pointer or the keyboard focus is on it.
+  const prompt = document.querySelector(".prompt");
+  setInterval(() => {
+    if (prompt.matches(":hover, :focus-within")) return;
+    const shown = prompt.querySelector(".on");
+    prompt.querySelector(".out")?.removeAttribute("class");
+    shown.className = "out";
+    (shown.nextElementSibling ?? prompt.querySelector("pre span")).className = "on";
+  }, 3000);
+
+  // Adds a copy button to every code box, which in the prompt box copies the prompt on show.
+  // Without JavaScript the text is still there to select.
   if (navigator.clipboard) for (const box of document.querySelectorAll(".code")) {
     const button = document.createElement("button");
     button.type = "button";
@@ -155,7 +196,7 @@
     button.setAttribute("aria-live", "polite");
     button.onclick = async () => {
       try {
-        await navigator.clipboard.writeText(box.querySelector("pre").textContent);
+        await navigator.clipboard.writeText((box.querySelector(".on") ?? box.querySelector("pre")).textContent);
         button.textContent = "Copied";
       } catch {
         button.textContent = "Failed";

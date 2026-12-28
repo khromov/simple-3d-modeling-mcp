@@ -105,7 +105,15 @@ header {
 .can-do svg { width: 16px; height: 16px; margin-top: 6px; }
 
 /* Install: one ruled row per client, name on the left. */
-.intro { margin: 8px 0 28px; }
+.intro { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 16px 0 28px; }
+.intro p { text-wrap: pretty; }
+/* Node.js or Bun: two joined buttons, the chosen one filled, as the viewer does it. */
+.runtime { display: flex; background: var(--paper-raised); border: var(--rule); box-shadow: 3px 3px 0 var(--shadow); }
+.runtime button { min-height: 40px; padding: 0 18px; background: none; color: var(--ink); border: 0; font: 600 16px/1 var(--sans); cursor: pointer; }
+.runtime button + button { border-left: var(--rule); }
+.runtime button:hover { background: var(--paper-sunk); }
+.runtime button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.runtime button:focus-visible { outline-offset: -5px; }
 .client {
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
@@ -167,7 +175,17 @@ header {
 .btn.primary:hover { filter: brightness(1.06); }
 
 .try { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 24px 48px; padding: 52px 0; border-top: var(--rule); }
-.prompt pre { padding: 22px 18px; font: 600 26px/1.2 var(--sans); }
+/* The prompts lie on top of each other, so the box is as tall as the longest of them and never changes size. */
+.prompt pre { display: grid; overflow: hidden; padding: 22px 18px; font: 600 26px/1.2 var(--sans); }
+.prompt pre span { grid-area: 1 / 1; white-space: normal; visibility: hidden; }
+.prompt pre .on { visibility: visible; }
+@media (prefers-reduced-motion: no-preference) {
+  /* The next prompt comes up from below the box and the last one leaves through the top. 22px is the padding. */
+  .prompt pre span { transform: translateY(calc(100% + 22px)); }
+  .prompt pre .on, .prompt pre .out { transition: 0.5s cubic-bezier(0.7, 0, 0.2, 1); transition-property: transform, visibility; }
+  .prompt pre .on { transform: none; }
+  .prompt pre .out { transform: translateY(calc(-100% - 22px)); }
+}
 
 footer { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; padding-bottom: 64px; }
 footer p { margin-left: auto; }
