@@ -3,16 +3,22 @@
  * Records the JSON-RPC traffic of the built server over real stdio, so two
  * builds (e.g. before/after an MCP library change) can be compared with diff.
  *
- * Usage: node scripts/capture-mcp-traffic.mjs <out.json> [server entry, default dist/index.js]
+ * Usage: node scripts/capture-mcp-traffic.mjs <out.json> [server entry, default dist/index.js] [--runtime <node or bun>]
+ *
+ * --runtime is the executable that runs the server (default: the one running
+ * this script). scripts/check-runtime-parity.mjs uses it to compare Node and Bun.
  *
  * Every request is sent raw (no MCP client library) and every line the server
- * writes is recorded. Volatile values are masked: the temp export folder,
- * viewer port, evaluation time, and binary payloads (replaced by size + hash).
- * open_viewer is skipped because it opens a real browser.
+ * writes is recorded, along with the files it exported. Volatile values are
+ * masked: the temp export folder, viewer port and evaluation time. Binary
+ * payloads are replaced by a digest; for PNG and 3MF it covers the uncompressed
+ * content, because two zlib builds pack the same pixels into different bytes.
+ * open_viewer runs with a stand-in for the browser, except on Windows, where
+ * `start` cannot be replaced and the tool is skipped.
  *
  * Each call also has an expected outcome (result, isError result, JSON-RPC
  * error, or no reply). The script exits with 1 when an outcome differs, a
- * request goes unanswered, the server prints non-JSON to stdout, or a server
+ * tool the server lists is never called successfully, a request goes unanswered, the server prints non-JSON to stdout, or a server
  * process exits non-zero, so CI also runs it as a stdio
  * smoke test (on Node, on Bun, and against the bundled .mcpb). It stops at the
  * first unanswered request instead of waiting out every timeout.
@@ -20,15 +26,21 @@
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { parseArgs } from "node:util";
+import { inflateSync } from "node:zlib";
+import AdmZip from "adm-zip";
 
-const [outFile, entry = "dist/index.js"] = process.argv.slice(2);
+const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { runtime: { type: "string" } } });
+const [outFile, entry = "dist/index.js"] = positionals;
+const runtime = options.runtime ?? process.execPath;
 if (!outFile) {
-  console.error("Usage: node scripts/capture-mcp-traffic.mjs <out.json> [server entry]");
+  console.error("Usage: node scripts/capture-mcp-traffic.mjs <out.json> [server entry] [--runtime <node or bun>]");
   process.exit(2);
 }
 
@@ -36,17 +48,85 @@ const REQUEST_TIMEOUT_MS = 120_000;
 const QUIET_MS = 150; // how long to listen for stray messages after a notification
 const LONG_TEXT = 1500;
 
+const CAN_FAKE_BROWSER = process.platform !== "win32";
+
 const sha = (buf) => createHash("sha256").update(buf).digest("hex").slice(0, 16);
+
+// ---------------------------------------------------------------------------
+// Digests of binary content
+// ---------------------------------------------------------------------------
+
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+/** Hashes every chunk of a PNG or APNG, with the image data inflated. The scanlines stay filtered. */
+function pngDigest(bytes) {
+  const hash = createHash("sha256");
+  let size = "";
+  let frames = 0;
+  for (let off = PNG_SIGNATURE.length; off < bytes.length; ) {
+    const length = bytes.readUInt32BE(off);
+    const type = bytes.toString("latin1", off + 4, off + 8);
+    const data = bytes.subarray(off + 8, off + 8 + length);
+    hash.update(type);
+    if (type === "IDAT" || type === "fdAT") {
+      // The server writes one chunk per frame; fdAT starts with a 4-byte sequence number.
+      const start = type === "fdAT" ? 4 : 0;
+      hash.update(data.subarray(0, start)).update(inflateSync(data.subarray(start)));
+      frames++;
+    } else {
+      if (type === "IHDR") size = `${data.readUInt32BE(0)}x${data.readUInt32BE(4)}`;
+      hash.update(data);
+    }
+    off += 12 + length;
+  }
+  return `png ${size}, ${frames} frame(s), content sha256:${hash.digest("hex").slice(0, 16)}`;
+}
+
+function digest(bytes) {
+  if (bytes.subarray(0, 8).equals(PNG_SIGNATURE)) return `<${pngDigest(bytes)}, packed into ${bytes.length} bytes>`;
+  if (bytes.toString("latin1", 0, 4) === "PK\x03\x04") {
+    const entries = new AdmZip(bytes).getEntries().map((e) => `${e.entryName} ${e.header.size} bytes sha256:${sha(e.getData())}`);
+    return `<zip of ${entries.join(", ")}, packed into ${bytes.length} bytes>`;
+  }
+  return `<${bytes.length} bytes sha256:${sha(bytes)}>`;
+}
+
+/** Digest of every file below `dir`, by relative path with forward slashes. */
+function digestFiles(dir) {
+  const files = readdirSync(dir, { recursive: true })
+    .filter((f) => statSync(join(dir, f)).isFile())
+    .map((f) => [f.replaceAll("\\", "/"), digest(readFileSync(join(dir, f)))]);
+  return Object.fromEntries(files.sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/** A folder with stand-ins for the commands that open a browser; they write the URL to `opened` instead. */
+function fakeBrowser(dir) {
+  const bin = join(dir, "bin");
+  const opened = join(dir, "opened.txt");
+  mkdirSync(bin);
+  for (const name of ["open", "xdg-open"]) writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s' "$1" > '${opened}'\n`, { mode: 0o755 });
+  return {
+    bin,
+    /** The URL the server opened, or "" if it opens none within 5 seconds. */
+    async openedUrl() {
+      for (let i = 0; i < 100; i++) {
+        const url = existsSync(opened) ? readFileSync(opened, "utf8") : "";
+        if (url) return url;
+        await sleep(50);
+      }
+      return "";
+    },
+  };
+}
 
 // ---------------------------------------------------------------------------
 // One server process = one MCP session
 // ---------------------------------------------------------------------------
 
-function startSession(outDir) {
-  const child = spawn(process.execPath, [resolve(entry)], {
-    env: { ...process.env, OPENSCAD_AUTO_OPEN_VIEWER: "false", OPENSCAD_OUTPUT_DIR: outDir },
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+function startSession(outDir, browser) {
+  const env = { ...process.env, OPENSCAD_AUTO_OPEN_VIEWER: "false", OPENSCAD_OUTPUT_DIR: outDir };
+  if (browser) env.PATH = `${browser.bin}${delimiter}${env.PATH}`;
+  const child = spawn(runtime, [resolve(entry)], { env, stdio: ["pipe", "pipe", "pipe"] });
   child.stdin.on("error", () => {}); // EPIPE after a crash shows up as a missing response instead
   const inbox = [];
   const waiters = [];
@@ -67,6 +147,12 @@ function startSession(outDir) {
     child.on("exit", (code, signal) => {
       hasExited = true;
       r({ code, signal });
+      for (const w of [...waiters]) w();
+    }).on("error", (e) => {
+      // The runtime could not be started, so "exit" never comes.
+      stderr.push(String(e));
+      hasExited = true;
+      r({ code: null, signal: null });
       for (const w of [...waiters]) w();
     }),
   );
@@ -142,8 +228,7 @@ function makeNormalizer(outDir) {
   const walk = (v, key) => {
     if (typeof v === "string") {
       if ((key === "data" || key === "blob") && v.length > 64) {
-        const bytes = Buffer.from(v, "base64");
-        return `<base64 ${bytes.length} bytes sha256:${sha(bytes)}>`;
+        return digest(Buffer.from(v, "base64"));
       }
       const s = str(v);
       return s.length > LONG_TEXT ? `<text ${s.length} chars sha256:${sha(s)}> ${s.slice(0, 200)}…` : s;
@@ -162,20 +247,27 @@ function makeNormalizer(outDir) {
 const CLIENT = { name: "traffic-capture", version: "1.0.0" };
 const init = (protocolVersion) => ["initialize", { protocolVersion, capabilities: {}, clientInfo: CLIENT }];
 
-async function mainSession(s, rec) {
+/** Returns the problems that don't belong to a single call. */
+async function mainSession(s, rec, { browser }) {
   let id = 0;
+  const listed = new Set();
+  const succeeded = new Set();
   const req = async (label, method, params, expect = "result", check) => rec(label, await s.request(++id, method, params), expect, check);
-  const call = (label, name, args, expect = "result") =>
-    req(`tools/call ${name}: ${label}`, "tools/call", { name, ...(args !== undefined ? { arguments: args } : {}) }, expect);
+  const call = (label, name, args, expect = "result", check) =>
+    req(`tools/call ${name}: ${label}`, "tools/call", { name, ...(args !== undefined ? { arguments: args } : {}) }, expect, (r) => {
+      if (!r.result.isError) succeeded.add(name);
+      return check?.(r);
+    });
 
   await req("initialize", ...init("2025-06-18"), "result", (r) =>
     r.result.serverInfo?.name === "sketchpad-3d-model-mcp" ? undefined : `unexpected serverInfo ${JSON.stringify(r.result.serverInfo)}`,
   );
   rec("notifications/initialized", await s.notify("notifications/initialized"), "none");
   await req("ping", "ping");
-  await req("tools/list", "tools/list", undefined, "result", (r) =>
-    ["render", "export", "validate"].every((n) => r.result.tools?.some((t) => t.name === n)) ? undefined : "tools/list is missing core tools",
-  );
+  await req("tools/list", "tools/list", undefined, "result", (r) => {
+    for (const t of r.result.tools ?? []) listed.add(t.name);
+    return ["render", "export", "validate"].every((n) => listed.has(n)) ? undefined : "tools/list is missing core tools";
+  });
   await req("resources/list", "resources/list");
   await req("resources/templates/list", "resources/templates/list");
   await req("resources/read cheatsheet", "resources/read", { uri: "openscad://cheatsheet" });
@@ -199,6 +291,7 @@ async function mainSession(s, rec) {
   await call("ok", "render", { code: '// Test block\necho("w", 40);\ncube([40, 20, 10]);', width: 320, height: 240 });
   await call("cached", "render", { code: '// Test block\necho("w", 40);\ncube([40, 20, 10]);', width: 320, height: 240, view: "top" });
   await call("orthographic + params", "render", { code: "cube([w, 5, 5]);", params: { w: 12 }, projection: "orthographic", width: 128, height: 128, title: "param cube" });
+  await call("BOSL2, fonts and curves", "render", { code: 'include <BOSL2/std.scad>\ncuboid([30, 20, 8], rounding=3, $fn=24) attach(TOP) linear_extrude(2) text("Ag", size=9, halign="center", valign="center");\nright(25) color("teal") sphere(d=12, $fn=40);', width: 320, height: 240 });
   await call("syntax error", "render", { code: "cube([10, 10, 10);" }, "isError");
   await call("empty geometry", "render", { code: "difference() { cube(5); cube(10); }" }, "isError");
   await call("invalid view", "render", { code: "cube(1);", view: "sideways" }, "isError");
@@ -235,6 +328,9 @@ async function mainSession(s, rec) {
   await call("stl inferred from path, embedded", "export", { code: "cube(2);", path: "nested/part.stl", embed: true });
   await call("obj", "export", { code: "cube(2);", format: "obj", title: "obj part" });
   await call("format/path mismatch", "export", { code: "cube(1);", path: "x.3mf", format: "stl" }, "isError");
+  await call("off with colours", "export", { code: 'color("teal") sphere(d=10, $fn=24);', format: "off", title: "ball" });
+  await call("csg", "export", { code: "rotate([0, 0, 30]) cube(2);", format: "csg", title: "tree" });
+  await call("dxf 2D", "export", { code: "circle(d=10, $fn=24);", format: "dxf", title: "disc" });
   await call("svg 2D", "export", { code: "square([20, 10]);", format: "svg", title: "plate" });
   await call("2D as stl", "export", { code: "square([20, 10]);", format: "stl" }, "isError");
   await call("unsupported format (schema)", "export", { code: "cube(1);", format: "step" }, "isError");
@@ -249,13 +345,31 @@ async function mainSession(s, rec) {
   await call("missing file", "read_scad_file", { path: "<OUT>/proj/nope.scad" }, "isError");
   await call("render from file with relative use", "render", { file: "<OUT>/proj/main.scad", width: 64, height: 64 });
 
+  // open_viewer
+  const issues = [];
+  if (browser) {
+    let reply = "";
+    await call("ok", "open_viewer", undefined, "result", (r) => void (reply = r.result.content[0].text));
+    const url = await browser.openedUrl();
+    if (!url || !reply.includes(url)) issues.push(`open_viewer opened "${url}" in the browser, but replied "${reply}"`);
+  } else {
+    listed.delete("open_viewer"); // it would open a real browser
+  }
+
   // errors
   await call("unknown tool", "no_such_tool", {}, "isError");
   await req("tools/call without params", "tools/call", undefined, "error");
+
+  const missed = [...listed].filter((name) => !succeeded.has(name));
+  if (missed.length) issues.push(`no successful call to ${missed.join(", ")}: add one to mainSession()`);
+  return issues;
 }
 
 async function main() {
-  const outDir = mkdtempSync(join(tmpdir(), "mcp-traffic-"));
+  const tempDir = mkdtempSync(join(tmpdir(), "mcp-traffic-"));
+  const outDir = join(tempDir, "out");
+  mkdirSync(outDir);
+  const browser = CAN_FAKE_BROWSER ? fakeBrowser(tempDir) : undefined;
   const normalize = makeNormalizer(outDir);
   const transcript = { entry, sessions: [] };
   const problems = [];
@@ -272,7 +386,7 @@ async function main() {
 
   /** Runs one session; returns false if it had to be aborted (no point starting more). */
   const run = async (name, scenario) => {
-    const s = startSession(outDir);
+    const s = startSession(outDir, browser);
     const exchanges = [];
     // "<OUT>" in arguments is a placeholder for the temp folder
     const fill = (v) => JSON.parse(JSON.stringify(v).split("<OUT>").join(outDir.replace(/\\/g, "\\\\")));
@@ -296,7 +410,8 @@ async function main() {
     };
     let completed = true;
     try {
-      await scenario(wrapped, rec);
+      const issues = (await scenario(wrapped, rec, { browser })) ?? [];
+      problems.push(...issues.map((issue) => `[${name}] ${issue}`));
     } catch (e) {
       problems.push(`[${name}] aborted: ${e.message}`);
       process.stderr.write(`[${name}] ✗ aborted: ${e.message}\n`);
@@ -328,11 +443,16 @@ async function main() {
         },
       ],
     ];
-    for (const [name, scenario] of sessions) {
-      if (!(await run(name, scenario))) break;
-    }
+    const inTurn = async (list) => {
+      for (const [name, scenario] of list) if (!(await run(name, scenario))) break;
+    };
+    // The short sessions mostly wait for replies that must not come, so they run next to the main one.
+    await Promise.all([inTurn(sessions.slice(0, 1)), inTurn(sessions.slice(1))]);
+    const order = sessions.map(([name]) => name);
+    transcript.sessions.sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name));
+    transcript.files = digestFiles(outDir);
   } finally {
-    rmSync(outDir, { recursive: true, force: true });
+    rmSync(tempDir, { recursive: true, force: true });
   }
 
   writeFileSync(outFile, JSON.stringify(transcript, null, 2) + "\n");

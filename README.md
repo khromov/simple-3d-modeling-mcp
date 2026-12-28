@@ -77,7 +77,7 @@ Any client that supports MCP over stdio can use this server:
 npx -y sketchpad-3d-model-mcp
 ```
 
-Requires Node.js 22, 24 or 26 (LTS).
+Requires Node.js 22, 24 or 26 (LTS), or Bun 1.5.0 or newer. To run it on Bun, use `bunx --bun sketchpad-3d-model-mcp` instead of the `npx` command.
 
 ## Tools
 
@@ -206,6 +206,7 @@ OpenSCAD runs as its official WebAssembly build (a pinned nightly snapshot) with
 npm install
 npm run build        # fetches bundled assets (OpenSCAD WASM, fonts, BOSL2), builds the viewer page and compiles TypeScript
 npm test             # unit, engine, renderer, viewer and MCP-level tests
+npm run test:parity  # the same MCP session on Node and on Bun, with every response and exported file compared (needs Bun)
 npm run typecheck    # sources, tests and the viewer (svelte-check)
 npm run dev          # watch mode
 npm run dev:viewer   # viewer UI with hot reload, against sample models
