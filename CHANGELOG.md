@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.0.1](https://github.com/khromov/sketchpad-3d-model-mcp/compare/v1.0.0...v1.0.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* ask OpenSCAD for its version again when it could not start ([d0dbc99](https://github.com/khromov/sketchpad-3d-model-mcp/commit/d0dbc99367197a2326b1a0e9da9783fb5ece3974))
+* do not throw a held thing from side to side when the pointer is at the horizon ([9ceb4dd](https://github.com/khromov/sketchpad-3d-model-mcp/commit/9ceb4dd1d9f1fbf57fb431abaf08a3c449820fd7))
+* findings of the pre-release correctness review ([8a259f5](https://github.com/khromov/sketchpad-3d-model-mcp/commit/8a259f515e95d7a65bb20761cbf00c4cf8761920))
+* keep a line of an echoed string that reads like one of OpenSCAD's own ([96124af](https://github.com/khromov/sketchpad-3d-model-mcp/commit/96124afef23881a821c95cdd86e39659b7f85f8e))
+* keep copies, loose objects and the problem on show right on the Try it table ([f23e6fc](https://github.com/khromov/sketchpad-3d-model-mcp/commit/f23e6fc093875ce665c7924f252ef3dd6135e6a8))
+* keep what the user set up in the viewer while a table test ran ([57347de](https://github.com/khromov/sketchpad-3d-model-mcp/commit/57347deec60f9de018c45fe054491ebd6d08478b))
+* pass the answer for a narrow gap on along its row only, and limit the checks ([965afb2](https://github.com/khromov/sketchpad-3d-model-mcp/commit/965afb25faab02ca6712a6593160053adeebcdfa))
+* take "." and ".." at the end of an export path for the folder ([c516dfd](https://github.com/khromov/sketchpad-3d-model-mcp/commit/c516dfd3439e357034a4ea74c713ee4569fc0dd1))
+
 ## [1.0.0](https://github.com/khromov/sketchpad-3d-model-mcp/compare/v1.0.0...v1.0.0) (2026-12-28)
 
 
