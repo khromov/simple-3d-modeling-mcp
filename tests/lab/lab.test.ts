@@ -92,6 +92,15 @@ describe("Lab", () => {
     expect(lab.status(1)).toEqual({ state: "failed", message: "Nothing holds the part." });
   });
 
+  it("checks that a setup fits the model and loads it", () => {
+    const pull = { at: { side: "top" as const }, force: [0, 0, 5] as Vec3 };
+    expect(() => lab.check(model(1), { ...defaultSetup(), loads: [pull] })).not.toThrow();
+    expect(() => lab.check(model(1), { ...defaultSetup(), loads: [{ ...pull, at: { point: [0, 0, 900] } }] })).toThrow(/away from the model/);
+    // A load of zero and no weight: the solver would refuse it, after it had replaced the setup on screen.
+    expect(() => lab.check(model(1), { ...defaultSetup(), ownWeight: false, loads: [{ ...pull, force: [0, 0, 0] }] })).toThrow(/every load is zero/);
+    expect(() => lab.check(model(1), { ...defaultSetup(), ownWeight: true, loads: [{ ...pull, force: [0, 0, 0] }] })).not.toThrow();
+  });
+
   it("refuses 2D designs", async () => {
     await expect(lab.run(model(1, true))).rejects.toThrow(/2D design/);
   });

@@ -80,10 +80,16 @@ export class Lab {
     return this.entries.get(version)?.result;
   }
 
-  /** Throws a UserError when a setup cannot belong to this model: a 2D design, or places that are not on it. */
+  /**
+   * Throws a UserError when a setup cannot be run on this model: a 2D design, places that are not on it, or
+   * nothing that loads it. For setups that are stored for good only if they work; the page stores unfinished ones.
+   */
   check(model: LabModel, setup: StressSetup): void {
     if (model.is2D) throw new UserError("This is a 2D design. linear_extrude() it to test it as a printed part.");
     for (const { at } of [...setup.supports, ...setup.loads]) resolveFaces(model.mesh, at);
+    if (!setup.ownWeight && setup.loads.every((l) => l.force.every((f) => f === 0))) {
+      throw new UserError(`There is nothing to test: ${setup.loads.length > 0 ? "every load is zero" : "there is no load"}. Give a load a force, or set ownWeight to true.`);
+    }
   }
 
   /** Runs the stored setup of a version. Progress and the outcome also go to connected pages. */
