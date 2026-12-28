@@ -219,7 +219,7 @@ The browser viewer is a Vite + Svelte 5 app in `viewer/` (an npm workspace). `np
 
 ### Dev container
 
-`.devcontainer/devcontainer.json` sets up Node 22 and Bun (for the `bun --bun vitest run` suite CI also runs) on Debian, with the Svelte, Vitest and OpenSCAD VS Code extensions. Open the repository in VS Code and choose **Reopen in Container**, or use the [devcontainer CLI](https://github.com/devcontainers/cli):
+`.devcontainer/devcontainer.json` sets up Node 22, Bun (for the `bun --bun vitest run` suite CI also runs) and Claude Code on Debian, with the Svelte, Vitest and OpenSCAD VS Code extensions. Open the repository in VS Code and choose **Reopen in Container**, or use the [devcontainer CLI](https://github.com/devcontainers/cli):
 
 ```bash
 devcontainer up --workspace-folder .

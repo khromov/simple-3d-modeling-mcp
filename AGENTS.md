@@ -72,7 +72,7 @@ scripts/build-mcpb.sh   bundle layout: server/{dist,assets,node_modules,package.
 scripts/capture-mcp-traffic.mjs  raw JSON-RPC capture of dist/ over stdio, volatile values masked; fails on unexpected outcomes and on tools it never calls (CI smoke test)
 scripts/check-runtime-parity.mjs  runs that capture on Node and Bun and compares them; what may differ is listed in `comparable()`
 mcpb/manifest.json      Claude Desktop extension manifest (tools list, user_config → env)
-.devcontainer/devcontainer.json  dev container (Node 22 + Bun); .github/workflows/devcontainer.yml builds and tests inside it
+.devcontainer/devcontainer.json  dev container (Node 22 + Bun + Claude Code); .github/workflows/devcontainer.yml builds and tests inside it
 ```
 
 Request flow: a tool handler calls `prepareSource({ code | file })`, then `ModelService.getModel()`. On a cache miss that runs `engine.computeMesh()`, which uses OpenSCAD with `--backend=manifold` writing coloured OFF, then `parseOff()`. The resulting `Mesh` feeds stats, previews, the viewer and the mesh-based exporters, so one evaluation serves render, multiview, turntable, viewer and export.
