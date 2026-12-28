@@ -148,7 +148,8 @@ export class TablePlay {
   readonly #placeLabel: (at: { x: number; y: number } | null) => void;
   readonly #shapes = new ShapeBuilder();
   readonly #things: Thing[] = [];
-  readonly #versions = new Map<number, Promise<VersionData>>();
+  /** `key` says what an entry was built with: alone, or with the things it holds at some revision. */
+  readonly #versions = new Map<number, { key: string; data: Promise<VersionData> }>();
   readonly #masses = new Map<string, Promise<MassProperties>>();
   readonly #ratios = new Map<number, { name: string; ratio: number }>();
   #world: TableWorld | null = null;
@@ -229,16 +230,9 @@ export class TablePlay {
       const mass = await this.#massNow(version);
       if (this.#closed || turn !== this.#followTurn) return;
       this.#printTurn++; // an older change of the settings must not undo these
-      if (changed) {
-        let h = 0, l = 0;
-        this.#printed = objects.flatMap((o, index) => {
-          const target = o.held ? data.held[h++] : loose[l++];
-          return o.printed ? [{ index, put: (m: MassProperties) => void (target.mass = m) }] : [];
-        });
-      }
       const old = this.#things.filter((t) => t.version !== undefined && t.version === this.#current?.version);
-      this.#current = { version, title, revision };
-      this.#ratios.set(version, { name: `v${version}`, ratio: data.shape.volumeRatio });
+      // The bodies come first. When the table cannot take the new shape, this throws before anything has changed:
+      // the old version stays on the table as it was, and the next one takes its place from there.
       if (old.length === 0) {
         const thing = this.#place({ kind: "model", version, name: title }, data, mass);
         if (thing) this.#selected = thing.id;
@@ -257,6 +251,14 @@ export class TablePlay {
         if (fell) this.#putBack(t);
         else this.#putDown(t, rotation, [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2], Math.max(0, min[2]) + 0.5);
       }
+      this.#current = { version, title, revision };
+      this.#ratios.set(version, { name: `v${version}`, ratio: data.shape.volumeRatio });
+      // Every time, not only when the objects changed: a new version that takes them over has copies of its own to weigh.
+      let h = 0, l = 0;
+      this.#printed = objects.flatMap((o, index) => {
+        const target = o.held ? data.held[h++] : loose[l++];
+        return o.printed ? [{ index, put: (m: MassProperties) => void (target.mass = m) }] : [];
+      });
       if (changed) {
         this.#loose = loose;
         this.#putLoose();
@@ -353,7 +355,11 @@ export class TablePlay {
     for (const t of [...this.#things]) this.remove(t.id);
     this.#clearPush();
     await this.addCopy();
-    this.#putLoose();
+    try {
+      this.#putLoose();
+    } catch (e) {
+      this.#fail(e); // one of them is too thin for the table; the others are down
+    }
     this.#lookAt(this.#things[0]);
     this.stage.resetView();
   }
@@ -671,10 +677,12 @@ export class TablePlay {
 
   /** Swaps a thing's body for one with another shape or mass. */
   #rebody(t: Thing, data: VersionData, mass: MassProperties): void {
+    // The new body first: the table refuses shapes that are too thin, and the thing must not be left without one.
+    const body = this.#world!.addModel(data.shape, combineMass([mass, ...data.held.map((h) => h.mass)]), { friction: this.#print!.friction });
     if (this.#hold?.thing === t) this.#letGo();
     if (this.#push?.thing === t.id) this.#clearPush(); // measured on what it was before
     this.#world!.remove(t.body);
-    t.body = this.#world!.addModel(data.shape, combineMass([mass, ...data.held.map((h) => h.mass)]), { friction: this.#print!.friction });
+    t.body = body;
     t.data = data;
     t.own = mass;
   }
@@ -686,10 +694,17 @@ export class TablePlay {
   /** Puts the loose objects where the AI placed them around the model, instead of the ones there were. */
   #putLoose(): void {
     for (const t of this.#things.filter((t) => t.kind === "object")) this.remove(t.id);
+    // One that the table cannot take (too thin to collide) is left out and reported; the others still go down.
+    let problem: unknown;
     for (const { name, data, mass } of this.#loose) {
-      const thing = this.#place({ kind: "object", name }, data, mass);
-      if (thing) this.#putBesideModel(thing);
+      try {
+        const thing = this.#place({ kind: "object", name }, data, mass);
+        if (thing) this.#putBesideModel(thing);
+      } catch (e) {
+        problem ??= e;
+      }
     }
+    if (problem) throw problem;
   }
 
   /** The original of a loose object, as opposed to a copy the user made. */
@@ -760,16 +775,21 @@ export class TablePlay {
 
   /** Versions from the history come alone; the one on show brings what it holds. */
   #version(version: number, shown?: { mesh: ViewerMesh; held: ShownObject[]; key: string }): Promise<VersionData> {
-    let data = this.#versions.get(version);
-    if (!data) {
-      data = (async () => {
-        const mesh = shown?.mesh ?? (await fetchMesh(version)), held = shown?.held ?? [];
-        const shapes = await Promise.all([mesh, ...held.map((o) => o.mesh)].map((m) => this.#shapes.build(m.positions)));
-        return { key: shown?.key ?? `${version}`, mesh: mergeViewerMeshes([mesh, ...held.map((o) => o.mesh)]), shape: combineShapes(shapes), held: held.map(({ name, mass }) => ({ name, mass })) };
-      })();
-      this.#versions.set(version, data);
-      data.catch(() => this.#versions.delete(version)); // the next try starts fresh
-    }
+    // What it is built with: alone it is the same on show as from the history, and its shape need not be worked out twice.
+    const key = shown && shown.held.length > 0 ? shown.key : `${version}`;
+    const known = this.#versions.get(version);
+    // A copy from the history was built without the things the version holds: on show it needs them.
+    if (known && (!shown || known.key === key)) return known.data;
+    const data = (async () => {
+      const mesh = shown?.mesh ?? (await fetchMesh(version)), held = shown?.held ?? [];
+      const shapes = await Promise.all([mesh, ...held.map((o) => o.mesh)].map((m) => this.#shapes.build(m.positions)));
+      return { key, mesh: mergeViewerMeshes([mesh, ...held.map((o) => o.mesh)]), shape: combineShapes(shapes), held: held.map(({ name, mass }) => ({ name, mass })) };
+    })();
+    const entry = { key, data };
+    this.#versions.set(version, entry);
+    data.catch(() => {
+      if (this.#versions.get(version) === entry) this.#versions.delete(version); // the next try starts fresh
+    });
     return data;
   }
 
