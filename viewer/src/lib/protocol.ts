@@ -31,6 +31,7 @@ export interface ModelUpdate extends HistoryEntry {
   objectsRevision: number;
 }
 
+/** The versions the server holds: sent to a page that connects, and to all when the oldest one made room for a new one. */
 export interface ModelHistory {
   type: "model-history";
   versions: HistoryEntry[];

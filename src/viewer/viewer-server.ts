@@ -450,10 +450,13 @@ export class ViewerServer {
 
   /** Records a model version and notifies connected viewers. */
   pushModel(input: AddVersionInput): ModelVersion {
+    const oldest = this.state.versions[0];
     const { entry, added } = this.state.addVersion(input);
     const msg = this.updateMessage(entry);
     if (added || input.title) {
       this._selected = undefined; // pages jump to this version
+      // The oldest version made room for this one: pages must not go on listing it.
+      if (oldest && this.state.versions[0] !== oldest) this.broadcast(JSON.stringify({ type: "model-history", versions: this.state.getHistory() }));
       this.broadcast(msg);
     }
     return entry;

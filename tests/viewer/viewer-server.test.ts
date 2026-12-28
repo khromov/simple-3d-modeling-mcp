@@ -185,6 +185,26 @@ describe("ViewerServer", () => {
     expect(launched).toEqual([]);
   });
 
+  it("tells pages which versions are left when the oldest one makes room", async () => {
+    server = new ViewerServer({ maxVersions: 2 });
+    const url = await server.start();
+    const ws = new WebSocket(url.replace("http", "ws"), { origin: url });
+    const messages: any[] = [];
+    ws.on("message", (d) => messages.push(JSON.parse(String(d))));
+    await new Promise<void>((resolve) => ws.on("open", () => resolve()));
+    for (const title of ["A", "B", "C"]) push(server, title);
+    await expect.poll(() => messages.some((m) => m.type === "model-update" && m.version === 3)).toBe(true);
+    // What the page lists after these messages, as in viewer/src/lib/connection.svelte.ts.
+    let listed: number[] = [];
+    for (const m of messages) {
+      if (m.type === "model-history") listed = m.versions.map((v: { version: number }) => v.version);
+      else if (m.type === "model-update" && !listed.includes(m.version)) listed.push(m.version);
+    }
+    expect(listed).toEqual(server.state.getHistory().map((v) => v.version));
+    expect(listed).toEqual([2, 3]);
+    ws.close();
+  });
+
   it("notifies WebSocket clients with stats and serves the mesh", async () => {
     server = new ViewerServer();
     const url = await server.start();
