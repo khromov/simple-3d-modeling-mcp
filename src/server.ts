@@ -569,7 +569,8 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const given = args.path ? expandHome(args.path.trim()) : "";
       const givenFull = given ? resolve(isAbsolute(given) ? given : join(opts.outputDir, given)) : "";
       // A folder, by the slash at its end or because it is one already: the file goes into it under its default name.
-      const intoFolder = given !== "" && (given.endsWith("/") || given.endsWith(sep) || isFolder(givenFull));
+      // So is "." and "..", also before the export folder exists.
+      const intoFolder = given !== "" && (given.endsWith("/") || given.endsWith(sep) || /(^|[\\/])\.\.?$/.test(given) || isFolder(givenFull));
       let target = given && !intoFolder ? givenFull : undefined;
       const pathExt = target ? extname(target).slice(1).toLowerCase() : "";
       const format = (args.format ?? (pathExt || "stl")).toLowerCase();

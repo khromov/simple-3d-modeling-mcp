@@ -402,6 +402,9 @@ describe("MCP server", () => {
     expect(textOf(slash)).toContain(`to ${join(outDir, "into", "Peg.stl")} `);
     const existing = await call("export", { code: "cube(1);", path: join(outDir, "into"), format: "3mf", title: "Peg" });
     expect(textOf(existing)).toContain(`to ${join(outDir, "into", "Peg.3mf")} `);
+    // "." and ".." are folders too, also when the folder is not there yet.
+    expect(textOf(await call("export", { code: "cube(1);", path: "fresh/.", title: "Peg" }))).toContain(`to ${join(outDir, "fresh", "Peg.stl")} `);
+    expect(textOf(await call("export", { code: "cube(1);", path: "fresh/sub/..", title: "Pin" }))).toContain(`to ${join(outDir, "fresh", "Pin.stl")} `);
     // A dot in a folder's name is not a format.
     mkdirSync(join(outDir, "v1.2"));
     expect(textOf(await call("export", { code: "cube(1);", path: "v1.2", title: "Peg" }))).toContain(`to ${join(outDir, "v1.2", "Peg.stl")} `);
