@@ -121,6 +121,7 @@ describe("paramArgs", () => {
 
   it("serialises params deterministically", () => {
     expect(stableParams({ b: 1, a: 2 })).toBe(stableParams({ a: 2, b: 1 }));
+    expect(stableParams({})).toBe(stableParams(undefined)); // no overrides either way
   });
 });
 

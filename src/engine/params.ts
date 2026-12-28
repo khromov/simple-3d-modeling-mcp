@@ -33,6 +33,7 @@ export function paramAssignments(params: Params | undefined): string[] {
 
 /** Deterministic serialisation for cache keys. */
 export function stableParams(params: Params | undefined): string {
-  if (!params) return "";
-  return JSON.stringify(Object.keys(params).sort().map((k) => [k, params[k]]));
+  const names = Object.keys(params ?? {}).sort();
+  if (!params || names.length === 0) return "";
+  return JSON.stringify(names.map((k) => [k, params[k]]));
 }
