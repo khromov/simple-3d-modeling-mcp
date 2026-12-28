@@ -153,7 +153,8 @@ export function enforceInlineLimit(result: ToolResult): ToolResult {
       : item.type === "resource" && "blob" in item.resource ? item.resource.blob
       : undefined;
     if (base64 === undefined) continue;
-    const bytes = Math.floor((base64.length * 3) / 4);
+    const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
+    const bytes = Math.floor((base64.length * 3) / 4) - padding;
     if (bytes <= MAX_INLINE_BYTES) continue;
     const advice =
       item.type === "image" ? "Use a smaller width/height (or fewer frames for render_turntable)." : "Export without embed and use the file on disk.";

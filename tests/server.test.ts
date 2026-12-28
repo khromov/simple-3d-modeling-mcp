@@ -400,6 +400,14 @@ describe("MCP server", () => {
     expect(await exported({ path: "dotted." })).toBe("dotted.stl");
   });
 
+  it("allows inline images and files of exactly the limit", () => {
+    const file = (bytes: number) => ({
+      content: [{ type: "resource" as const, resource: { uri: "file:///part.stl", mimeType: "model/stl", blob: Buffer.alloc(bytes).toString("base64") } }],
+    });
+    for (const bytes of [MAX_INLINE_BYTES - 2, MAX_INLINE_BYTES - 1, MAX_INLINE_BYTES]) expect(enforceInlineLimit(file(bytes)).isError).toBeFalsy();
+    expect(enforceInlineLimit(file(MAX_INLINE_BYTES + 1)).isError).toBe(true);
+  });
+
   it("validate reports assert failures and echo output", async () => {
     expect(textOf(await call("validate", { code: 'echo("ok"); cube(1);' }))).toMatch(/Code is valid[\s\S]*"ok"/);
     const bad = await call("validate", { code: 'assert(false, "too thin");' });
