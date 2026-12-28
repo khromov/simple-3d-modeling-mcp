@@ -27,7 +27,7 @@ Published on npm as `sketchpad-3d-model-mcp` (formerly `@khromov/simple-3d-model
 - **Does it fit?** — the AI can put other objects with your model, like a phone inside the case it designs, and measures whether they collide.
 - **BOSL2 and `text()`** — `include <BOSL2/std.scad>` and `text("…")` work out of the box.
 - **Live browser viewer** — rotate/zoom/pan, model history, dimensions, STL/3MF download, open in your slicer. Runs locally, works offline.
-- **Real files** — export STL, 3MF, OBJ, OFF (and SVG/DXF for 2D designs) to a folder you choose; save and render `.scad` files with relative `include`/`use`.
+- **Real files** — export STL, 3MF, OBJ, OFF or CSG (and SVG/DXF for 2D designs) to a folder you choose; save and render `.scad` files with relative `include`/`use`.
 
 ## Quick Start
 

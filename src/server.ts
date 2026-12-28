@@ -116,7 +116,6 @@ const viewEnum = z.enum(["front", "back", "right", "left", "top", "bottom", "per
 /** A coordinate, within the bounds of the force test's (src/lab/setup.ts). Far beyond them a 32-bit float is Infinity. */
 const mm = z.number().min(-10_000).max(10_000);
 
-
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -548,7 +547,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       name: "export",
       title: "Export model file",
       description:
-        "Export the model to a file on disk (STL, 3MF with colours, OBJ, OFF; DXF/SVG for 2D designs). Writes to `path`, or to the default output folder, and never overwrites unless overwrite=true.",
+        "Export the model to a file on disk (STL, 3MF with colours, OBJ, OFF; DXF/SVG for 2D designs; CSG). Writes to `path`, or to the default output folder, and never overwrites unless overwrite=true.",
       schema: z.object({
         ...sourceShape,
         format: z.enum(EXPORT_FORMATS).optional().describe("File format (default: taken from `path`'s extension, else stl). 3mf keeps color() colours."),
