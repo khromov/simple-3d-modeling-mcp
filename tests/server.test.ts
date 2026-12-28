@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryTransport, type Session } from "@tmcp/transport-in-memory";
@@ -300,6 +300,83 @@ describe("MCP server", () => {
     writeFileSync(join(outDir, "secret.txt"), "x");
     expect(textOf(await call("read_scad_file", { path: join(outDir, "secret.txt") }))).toMatch(/not a .scad file/);
     expect(textOf(await call("save_scad_file", { path: join(outDir, "x.sh"), code: "rm -rf /" }))).toMatch(/must end in .scad/);
+  });
+
+  // Making a link needs a privilege on Windows.
+  const itWithLinks = process.platform === "win32" ? it.skip : it;
+
+  itWithLinks("does not write through a link that points nowhere unless told to overwrite", async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), "s3d-elsewhere-"));
+    try {
+      symlinkSync(join(elsewhere, "a.stl"), join(outDir, "link.stl"));
+      const first = await call("export", { code: "cube(1);", path: "link.stl" });
+      expect(textOf(first)).toContain(join(outDir, "link-1.stl"));
+
+      // A numbered name can be such a link too.
+      writeFileSync(join(outDir, "taken.stl"), "x");
+      symlinkSync(join(elsewhere, "b.stl"), join(outDir, "taken-1.stl"));
+      expect(textOf(await call("export", { code: "cube(1);", path: "taken.stl" }))).toContain(join(outDir, "taken-2.stl"));
+
+      symlinkSync(join(elsewhere, "c.scad"), join(outDir, "link.scad"));
+      const saved = await call("save_scad_file", { path: "link.scad", code: "cube(1);" });
+      expect(saved.isError).toBe(true);
+      expect(textOf(saved)).toMatch(/already exists/);
+      expect(readdirSync(elsewhere)).toEqual([]);
+
+      // Asked to overwrite, it writes where the link points, as any program does.
+      expect((await call("save_scad_file", { path: "link.scad", code: "cube(1);", overwrite: true })).isError).toBeFalsy();
+      expect(readdirSync(elsewhere)).toEqual(["c.scad"]);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it("says what is wrong with a path that is a folder, or has a file in the way", async () => {
+    const folder = join(outDir, "folder.scad");
+    mkdirSync(folder);
+    for (const r of [
+      await call("read_scad_file", { path: folder }),
+      await call("save_scad_file", { path: folder, code: "cube(1);" }),
+      await call("save_scad_file", { path: folder, code: "cube(1);", overwrite: true }),
+    ]) {
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toBe(`${folder} is a folder, not a file.`);
+    }
+
+    writeFileSync(join(outDir, "blocker"), "x");
+    for (const r of [
+      await call("export", { code: "cube(1);", path: "blocker/part.stl" }),
+      await call("save_scad_file", { path: "blocker/part.scad", code: "cube(1);" }),
+    ]) {
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toMatch(/^Could not write .*blocker.part\.\w+: E[A-Z]+: /);
+    }
+  });
+
+  // Nothing is out of bounds for root, and Windows has no such permission bits.
+  const itWithPermissions = process.platform === "win32" || process.getuid?.() === 0 ? it.skip : it;
+
+  itWithPermissions("says so when it may not read or write a file", async () => {
+    const locked = join(outDir, "locked.scad");
+    writeFileSync(locked, "cube(1);");
+    chmodSync(locked, 0o000);
+    const lockedFolder = join(outDir, "locked");
+    mkdirSync(lockedFolder, { mode: 0o500 });
+    try {
+      const read = await call("read_scad_file", { path: locked });
+      expect(read.isError).toBe(true);
+      expect(textOf(read)).toMatch(/^Could not read .*locked\.scad: EACCES: permission denied/);
+      for (const r of [
+        await call("save_scad_file", { path: locked, code: "cube(2);", overwrite: true }),
+        await call("export", { code: "cube(1);", path: "locked/part.stl" }),
+      ]) {
+        expect(r.isError).toBe(true);
+        expect(textOf(r)).toMatch(/^Could not write .*: EACCES: permission denied/);
+      }
+    } finally {
+      chmodSync(locked, 0o600);
+      chmodSync(lockedFolder, 0o700);
+    }
   });
 
   it("validate reports assert failures and echo output", async () => {
