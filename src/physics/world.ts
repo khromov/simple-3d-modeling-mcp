@@ -10,7 +10,7 @@
  * damping, because Rapier has none.
  */
 
-import type * as RAPIER from "@dimforge/rapier3d-compat";
+import type * as RAPIER from "@dimforge/rapier3d-simd-compat";
 import type { MassProperties, Vec3 } from "../lab/types.js";
 import { EVERYDAY_OBJECTS, type ObjectKind, type ObjectPart } from "./objects.js";
 import { outsideOf, sliceRoundFaces, type CollisionShape } from "./shape.js";

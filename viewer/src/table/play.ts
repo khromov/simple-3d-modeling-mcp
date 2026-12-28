@@ -4,7 +4,7 @@
  * The Svelte components show its snapshots and call its methods.
  */
 
-import RAPIER from "@dimforge/rapier3d-compat";
+import RAPIER from "@dimforge/rapier3d-simd-compat";
 import type { MassProperties, PrintSettings, Vec3 } from "../../../src/lab/types.js";
 import { combineMass, combineShapes } from "../../../src/physics/combine.js";
 import type { CollisionShape } from "../../../src/physics/shape.js";

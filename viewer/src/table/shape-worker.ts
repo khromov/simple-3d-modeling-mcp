@@ -1,6 +1,6 @@
 /** Web worker: builds collision shapes, which takes seconds for large meshes. */
 
-import RAPIER from "@dimforge/rapier3d-compat";
+import RAPIER from "@dimforge/rapier3d-simd-compat";
 import { buildCollisionShape } from "../../../src/physics/shape.js";
 import type { ShapeReply, ShapeRequest } from "./shapes.js";
 

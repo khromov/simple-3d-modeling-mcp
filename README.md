@@ -214,7 +214,7 @@ npm run dev:viewer   # viewer UI with hot reload, against sample models
 npm run build:mcpb   # Claude Desktop extension bundle
 ```
 
-`npm run assets` populates `assets/` (git-ignored): OpenSCAD's WebAssembly build and BOSL2, both downloaded at pinned versions and verified against SHA-256 checksums, DejaVu fonts from the `dejavu-fonts-ttf` package, and the Rapier physics engine from `@dimforge/rapier3d-compat`.
+`npm run assets` populates `assets/` (git-ignored): OpenSCAD's WebAssembly build and BOSL2, both downloaded at pinned versions and verified against SHA-256 checksums, DejaVu fonts from the `dejavu-fonts-ttf` package, and the Rapier physics engine from `@dimforge/rapier3d-simd-compat`.
 
 The browser viewer is a Vite + Svelte 5 app in `viewer/` (an npm workspace). `npm run build` bundles it, three.js included, into `dist/viewer-ui`, which the server serves locally.
 
