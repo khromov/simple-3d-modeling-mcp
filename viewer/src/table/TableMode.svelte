@@ -87,6 +87,7 @@
   let latest = 0;
   async function follow({ info, mesh, objects }: Props["model"]) {
     const request = ++latest;
+    play.expect(info.version);
     try {
       const [known, stored] = await Promise.all([materials.length ? materials : getMaterials().then((r) => r.materials), getSetup(info.version)]);
       if (request !== latest) return;

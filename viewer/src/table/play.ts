@@ -262,9 +262,16 @@ export class TablePlay {
 
   // -- What is on the table ---------------------------------------------------
 
+  /** Says which version comes next, when it takes a moment until follow() can be called. */
+  expect(version: number): void {
+    this.#following = version;
+  }
+
   /** Shows this version: its predecessor's copies are swapped for it where they are, everything else stays. */
   async follow({ version, title, mesh, objects, revision }: Shown, print: Print): Promise<void> {
     if (this.#current?.version === version && this.#current.revision === revision) {
+      this.#followTurn++; // another version can still be on its way to the table: it is not wanted any more
+      this.#following = version;
       this.#current.title = title;
       for (const t of this.#things) if (t.version === version) t.name = title;
       if (this.#refused) {

@@ -373,6 +373,27 @@ describe("the table of the Try it tab", () => {
     expect((await things()).map((t) => t.version)).toEqual([2, 1]);
   });
 
+  it("adds the version that was picked, also in the moment before the next one starts to load", async () => {
+    await play.follow(shown(1), print());
+    play.expect(2); // the page still has to ask for its print settings
+    play.addCopy(1);
+    await settled();
+    await play.follow(shown(2), print());
+    expect((await things()).map((t) => t.version)).toEqual([2, 1]);
+  });
+
+  it("stays on a version that is picked again while another one is on its way", async () => {
+    await play.follow(shown(1), print());
+    const other = play.follow(shown(2), print());
+    await play.follow(shown(1), print());
+    await other;
+    expect(await things()).toMatchObject([{ name: "v1", version: 1 }]);
+    expect(last).toMatchObject({ working: null, problem: null });
+    // And the other one can still be picked.
+    await play.follow(shown(2), print());
+    expect(await things()).toMatchObject([{ name: "v2", version: 2 }]);
+  });
+
   it("copies what is on the table by then when the next version is on its way", async () => {
     await play.follow(shown(1), print());
     const { id } = (await settled()).things[0];
