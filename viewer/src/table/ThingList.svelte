@@ -4,7 +4,6 @@
   import RotateCw from "@lucide/svelte/icons/rotate-cw";
   import Trash2 from "@lucide/svelte/icons/trash-2";
   import Section from "../components/Section.svelte";
-  import { MAX_THINGS } from "../../../src/physics/table-contents.js";
   import type { ThingInfo } from "./play.js";
   import { formatGrams } from "./pushing.js";
 
@@ -12,6 +11,7 @@
     things: ThingInfo[];
     /** Name of the model that is being put on the table: its row is there already. */
     arriving: string | null;
+    full: boolean;
     selected: number | null;
     onselect: (id: number) => void;
     onturn: (id: number) => void;
@@ -21,7 +21,7 @@
     onstartover: () => void;
   }
 
-  let { things, arriving, selected, onselect, onturn, ondrop, onduplicate, onremove, onstartover }: Props = $props();
+  let { things, arriving, full, selected, onselect, onturn, ondrop, onduplicate, onremove, onstartover }: Props = $props();
 
   const ICON = { size: 16, strokeWidth: 2.25 };
   const chosen = $derived(things.find((t) => t.id === selected));
@@ -64,7 +64,7 @@
       <button disabled={!chosen} onclick={() => chosen && ondrop(chosen.id)} title="Let it fall from 20 cm">
         <ArrowDownToLine {...ICON} />Drop
       </button>
-      <button disabled={!chosen || things.length >= MAX_THINGS} onclick={() => chosen && onduplicate(chosen.id)} title="Put another one beside it">
+      <button disabled={!chosen || full} onclick={() => chosen && onduplicate(chosen.id)} title="Put another one beside it">
         <Copy {...ICON} />Copy
       </button>
       <button disabled={!chosen} onclick={() => chosen && onremove(chosen.id)} title="Take it off the table">

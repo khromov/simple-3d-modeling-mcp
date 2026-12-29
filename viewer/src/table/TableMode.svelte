@@ -16,7 +16,6 @@
   import type { ShownObject } from "../lib/objects.js";
   import type { ModelUpdate } from "../lib/protocol.js";
   import { SetupSync } from "../stress/setup-sync.js";
-  import { MAX_THINGS } from "../../../src/physics/table-contents.js";
   import AddThings from "./AddThings.svelte";
   import { EMPTY, TablePlay, type Print, type Snapshot, type Tool } from "./play.js";
   import PushTest from "./PushTest.svelte";
@@ -194,6 +193,7 @@
   <ThingList
     things={table.things}
     arriving={!table.ready && !problem ? model.info.title : null}
+    full={table.full}
     selected={table.selected}
     onselect={(id) => play.select(id)}
     onturn={(id) => play.turn(id)}
@@ -205,7 +205,7 @@
   <AddThings
     history={connection.history}
     current={model.info.version}
-    full={table.things.length >= MAX_THINGS}
+    full={table.full}
     onversion={(version) => play.addCopy(version)}
     onobject={(kind) => play.addObject(kind)}
   />

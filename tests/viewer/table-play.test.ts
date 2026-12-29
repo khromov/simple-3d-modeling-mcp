@@ -409,5 +409,17 @@ describe("the table of the Try it tab", () => {
       await play.setPrint(print(100));
       expect(await settled()).toMatchObject({ things: [], ready: false, working: null, problem: "The model is too thin to collide with anything." });
     });
+
+    it("is full when copies that belong to another version take up places", async () => {
+      await play.follow(shown(1, coins, 1), print());
+      await settled();
+      for (let i = 0; i < 5; i++) play.duplicate(last.things.find((t) => t.name === "Coin")!.id);
+      await play.follow(shown(2), print());
+      for (let i = 0; i < 13; i++) play.addObject("mug");
+      expect((await settled()).full).toBe(false);
+      play.addObject("mug");
+      expect((await settled()).full).toBe(true); // the server takes no more, although only 15 things are here
+      expect(last.things).toHaveLength(15);
+    });
   });
 });

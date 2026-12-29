@@ -67,6 +67,8 @@ export interface Snapshot {
   selected: number | null;
   tool: Tool;
   holding: boolean;
+  /** There is no place for more, also when some of what takes it up shows only with another version. */
+  full: boolean;
   push: PushInfo | null;
   /** Something is on the table and the camera looks at it. */
   ready: boolean;
@@ -79,7 +81,7 @@ export interface Snapshot {
   filledCorners: string[];
 }
 
-export const EMPTY: Snapshot = { things: [], selected: null, tool: "grab", holding: false, push: null, ready: false, working: null, problem: null, missingWalls: [], filledCorners: [] };
+export const EMPTY: Snapshot = { things: [], selected: null, tool: "grab", holding: false, full: false, push: null, ready: false, working: null, problem: null, missingWalls: [], filledCorners: [] };
 
 /** Volume of the collision shape compared with the model's: below the first, walls are missing; above the second, corners are filled in. */
 const TRUE_SHAPE = [0.97, 1.3] as const;
@@ -985,6 +987,7 @@ export class TablePlay {
       selected: this.#selected,
       tool: this.#tool,
       holding: this.#hold !== null,
+      full: Math.max(this.#things.length, this.#contents.items.length) >= MAX_THINGS,
       push: this.#push,
       ready: this.#framed,
       working: this.#working > 0 ? "Working out how the model touches things…" : null,
