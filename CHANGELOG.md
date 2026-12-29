@@ -23,7 +23,6 @@
 * find screw() when library_docs is asked for "M3 screw" ([bfa670f](https://github.com/khromov/sketchpad-3d-model-mcp/commit/bfa670f6d36968fa105711bb394c5b523241adfb))
 * give every tool an input schema that is valid JSON Schema 2020-12 ([386ddbf](https://github.com/khromov/sketchpad-3d-model-mcp/commit/386ddbf9df48c8a9b2281ba8cdb32dd10f045bbb))
 * go on saying why a version is not on the table when the table is cleared ([b6aae94](https://github.com/khromov/sketchpad-3d-model-mcp/commit/b6aae9453db3ce3b56aabe07cb324a4aba413eb7))
-* keep a copy of the AI's object that is made while its objects are replaced ([9892b2b](https://github.com/khromov/sketchpad-3d-model-mcp/commit/9892b2ba206b72eb1c33faa56e368124125008a0))
 * keep the size and the help readable in a narrow chat ([26090ab](https://github.com/khromov/sketchpad-3d-model-mcp/commit/26090ab435951de298976c1f8782400c5522d84f))
 * let a swipe over the model in the chat scroll the chat ([0264569](https://github.com/khromov/sketchpad-3d-model-mcp/commit/02645696fe8a91d65f1da14bb6056d0b4418c876))
 * link tools to the view in the chat only for clients that have it ([0f55be8](https://github.com/khromov/sketchpad-3d-model-mcp/commit/0f55be8e7a3292d8d5888680e372c989f050fb0d))
