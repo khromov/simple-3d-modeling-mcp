@@ -416,12 +416,18 @@ export class TablePlay {
     for (const t of [...this.#things]) this.remove(t.id);
     this.#clearPush();
     await this.#untilFollowed();
-    // A version that was on its way has put itself down by now.
-    if (!this.#things.some((t) => t.version !== undefined && t.version === this.#current?.version)) await this.addCopy();
+    // A version that was on its way has put itself down by now. When the table refused it, the user still has to know why.
+    const refused = this.#refused ? this.#problem : null;
+    if (this.#current && !this.#things.some((t) => t.version === this.#current?.version)) await this.addCopy();
     try {
       this.#putLoose();
     } catch (e) {
       this.#fail(e); // one of them is too thin for the table; the others are down
+    }
+    if (refused && !this.#problem) {
+      this.#problem = refused;
+      this.#refused = true;
+      this.#changed();
     }
     this.#lookAt(this.#things.find((t) => t.version === this.#current?.version));
     this.stage.resetView();

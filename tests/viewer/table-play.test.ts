@@ -379,6 +379,23 @@ describe("the table of the Try it tab", () => {
     expect((await things()).slice(1).map((t) => t.name)).toEqual(["Shell"]);
   });
 
+  it("says why the next version is not there when the table is cleared while it is on its way", async () => {
+    await play.follow(shown(1), print());
+    const next = play.follow(shown(3), print());
+    await Promise.all([play.startOver(), next]);
+    expect((await settled()).things.map((t) => t.version)).toEqual([1]);
+    expect(last.problem).toBe("The model is too thin to collide with anything.");
+    // Back to the version that is on the table: now it no longer matters.
+    await play.follow(shown(1), print());
+    expect((await settled()).problem).toBeNull();
+  });
+
+  it("goes on saying why the only version is not there when the table is cleared", async () => {
+    await play.follow(shown(3), print());
+    await play.startOver();
+    expect(await settled()).toMatchObject({ things: [], problem: "The model is too thin to collide with anything." });
+  });
+
   it("resets a copy to its own place when the one the AI placed around the model is gone", async () => {
     const dice = copies("Die", 3, 0.02).map((o, i) => ({ ...o, anywhere: i > 0 }));
     await play.follow(shown(1, dice, 1), print());
