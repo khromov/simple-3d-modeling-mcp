@@ -360,6 +360,24 @@ describe("ViewerServer", () => {
       expect(server.state.versions.map((v) => v.title)).toEqual(["A", "B"]);
     });
 
+    it("takes no copy of an object that the AI has just replaced, but one of an older version that a page shows", async () => {
+      server = new ViewerServer();
+      await server.start();
+      push(server, "A");
+      server.setObjects(server.focused!, [{ ...pin("Phone"), held: true }, pin("Pin"), pin("Peg")]);
+      const page = await openPage(server), old = server.focused!.objectsRevision;
+      const mesh = lShape();
+      server.pushModel({ mesh, stats: computeStats(mesh), title: "B", key: "B", objects: [pin("Nut")] });
+      // Sent before the page heard of it. On the list it would take up a place with nothing to see.
+      page.change({ type: "add", item: { id: "late", kind: "object", of: looseKey(old, 1) } });
+      page.change({ type: "add", item: { id: "mug", kind: "mug" } });
+      await vi.waitFor(() => expect(ids(page)).toEqual(["model", "mug"]));
+      page.send({ type: "request-model", version: 1 });
+      page.change({ type: "add", item: { id: "none", kind: "object", of: looseKey(old, 2) } }); // the phone is held
+      page.change({ type: "add", item: { id: "peg", kind: "object", of: looseKey(old, 1) } });
+      await vi.waitFor(() => expect(ids(page)).toEqual(["model", "mug", "peg"]));
+    });
+
     it("leaves the model off the table when the version on show is rendered again, also after it was picked", async () => {
       server = new ViewerServer();
       await server.start();

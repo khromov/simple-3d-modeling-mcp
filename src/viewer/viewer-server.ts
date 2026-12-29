@@ -23,7 +23,7 @@ import { massOf, type PlacedObject } from "../lab/objects.js";
 import { launch } from "../launch.js";
 import { VIEWER_UI_DIR } from "../paths.js";
 import { EVERYDAY_OBJECTS, type ObjectKind } from "../physics/objects.js";
-import { changeTable, LOOSE_KEY, NEW_TABLE, withModel, withNewObjects, withoutVersions, type TableContents } from "../physics/table-contents.js";
+import { changeTable, LOOSE_KEY, looseKey, NEW_TABLE, withModel, withNewObjects, withoutVersions, type TableContents } from "../physics/table-contents.js";
 import { write3mf, writeBinaryStl } from "../geometry/writers.js";
 import { handleLab } from "./lab-routes.js";
 import { ViewerState, type AddVersionInput, type ModelVersion } from "./viewer-state.js";
@@ -186,6 +186,8 @@ export class ViewerServer {
   /** The AI put objects around the selected version: pages that open start there and not at the newest, which lacks them. */
   private _selectedHasObjects = false;
   private _table: TableContents = NEW_TABLE;
+  /** The version each page was last sent. */
+  private readonly _shown = new WeakMap<WebSocket, ModelVersion>();
   /** A tab asked for while no page was connected; the next page to connect starts there. */
   private _pendingTab: ViewerTab | undefined;
   /** Where files for a slicer go: a folder of this server alone, made on first use. */
@@ -445,7 +447,7 @@ export class ViewerServer {
     this._selected = entry.version; // pages go to this version
     this._selectedHasObjects = objects.length > 0;
     this.setTable(withModel(withNewObjects(this._table))); // what the model holds shows only with the model
-    this.broadcast(this.updateMessage(entry));
+    this.broadcastModel(entry);
   }
 
   private onConnection(ws: WebSocket): void {
@@ -474,6 +476,7 @@ export class ViewerServer {
           }
         } else if (msg.type === "table-change") {
           const change = tableChangeSchema.parse(msg.change);
+          if (change.type === "add" && change.item.kind === "object" && !this.shows(ws, change.item.of)) return;
           this.setTable(withoutVersions(changeTable(this._table, change), (v) => this.state.getVersion(v) !== undefined));
         }
       } catch {
@@ -484,10 +487,25 @@ export class ViewerServer {
 
   /** A model and the state of its force test, for a page that just opened or switched versions. */
   private sendModel(ws: WebSocket, model: ModelVersion): void {
+    this._shown.set(ws, model);
     ws.send(this.updateMessage(model));
     // A page that lost its connection missed what the AI changed meanwhile.
     ws.send(JSON.stringify({ type: "stress-setup", version: model.version, setup: this.lab.setup(model.version) }));
     ws.send(JSON.stringify({ type: "stress-status", version: model.version, status: this.lab.status(model.version) }));
+  }
+
+  private broadcastModel(model: ModelVersion): void {
+    for (const ws of this._clients) this._shown.set(ws, model);
+    this.broadcast(this.updateMessage(model));
+  }
+
+  /**
+   * Whether a page shows this loose object. It can ask for a copy just when the AI replaces the objects: that copy
+   * would go with the old ones, but it comes too late for that, and would take up a place with nothing to see.
+   */
+  private shows(ws: WebSocket, key: string): boolean {
+    const model = this._shown.get(ws);
+    return model !== undefined && model.objects.filter((o) => !o.held).some((_, i) => looseKey(model.objectsRevision, i) === key);
   }
 
   /** Records a model version and notifies connected viewers. */
@@ -503,7 +521,7 @@ export class ViewerServer {
       this._selectedHasObjects = false;
       // The oldest version made room for this one: pages must not go on listing it.
       if (oldest && this.state.versions[0] !== oldest) this.broadcast(JSON.stringify({ type: "model-history", versions: this.state.getHistory() }));
-      this.broadcast(this.updateMessage(entry));
+      this.broadcastModel(entry);
     }
     return entry;
   }
