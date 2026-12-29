@@ -44,7 +44,7 @@ export interface DocFile {
   entries: DocEntry[];
 }
 
-const HEADING = /^\/\/ ([A-Z][A-Za-z&]*(?: [A-Z][A-Za-z]*){0,2})(?:\([^)]*\))?:(?: +(.*))?$/;
+const HEADING = /^\/\/ ([A-Z][A-Za-z&]*(?: [A-Z][A-Za-z]*){0,2})(?:\([^)]*\))?: *(.*)$/;
 const ENTRY_KINDS = new Set(["Module", "Function", "Function&Module", "Constant", "Section", "Subsection"]);
 /** Pictures and what the library's own website needs. */
 const LEFT_OUT = new Set(["Figure", "Figures", "SynTags", "Synopsis", "Aliases", "Alias"]);
@@ -76,7 +76,8 @@ export function parseDocFile(name: string, source: string): DocFile {
   let blocks: Block[] | undefined;
   for (const raw of source.split(/\r?\n/)) {
     const line = raw.trimEnd();
-    if (!line.startsWith("//") || line.startsWith("///")) {
+    // "///" is for comments that are not documentation, but some lines of it have a slash too many: "///   text".
+    if (!line.startsWith("//") || (line.startsWith("///") && !(blocks && /^\/\/\/ {2,}\S/.test(line)))) {
       blocks = undefined;
       continue;
     }
@@ -89,7 +90,7 @@ export function parseDocFile(name: string, source: string): DocFile {
     } else if (heading && blocks) {
       blocks.push({ heading, title, lines: [] });
     } else if (blocks) {
-      const text = line.slice(2).replace(/^ /, "");
+      const text = line.replace(/^\/{2,3} ?/, "");
       if (blocks[0].heading === "LibFile" && /^\s*include </.test(text)) file.includes.push(text.trim());
       // A dot on its own line is the format's paragraph break.
       blocks.at(-1)!.lines.push(text.trim() === "." ? "" : text);

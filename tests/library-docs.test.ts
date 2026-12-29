@@ -86,6 +86,39 @@ Example:
   echo(a[0](b.scad));`);
   });
 
+  it("reads on after a line with a slash too many or a heading without a space", () => {
+    const file = parseDocFile("clips.scad", `// Module: clip()
+// Synopsis: Makes a clip.
+// Description:
+//   Holds a
+///   thin plate
+//   in place.
+// Example: One
+//   clip();
+// Example(3D,VPT=[1,2]):Two
+//   clip(2);
+/// Not documentation.
+//   Nor is this.
+module clip() {}
+/// Internal Module: _clip()
+///   Not documentation either.
+`);
+    expect(new LibraryDocs([file]).lookup("clip")).toBe(`clip() — Module in BOSL2/clips.scad
+Makes a clip.
+  include <BOSL2/std.scad>
+
+Description:
+  Holds a
+  thin plate
+  in place.
+
+Example: One
+  clip();
+
+Example: Two
+  clip(2);`);
+  });
+
   it("finds entries by alias, and tells names apart by their case", () => {
     expect(docs.lookup("dowel")).toMatch(/^peg\(\) — Module/);
     expect(docs.lookup("peg(l=20, d=3)")).toMatch(/^peg\(\) — Module/);
@@ -129,6 +162,7 @@ describe("the bundled BOSL2", () => {
     expect(rod).toMatch(/\n {2}pitch = Length between threads\./);
     expect(docs.lookup("cuboid")).toContain("See Specifying Edges.");
     expect(docs.lookup("Specifying Edges")).toContain('The string `"Z"`');
+    expect(docs.lookup("contour")).toMatch(/\nArguments:\n[^]*\nExample/);
     expect(docs.lookup("up")).toMatch(/^up\(\) /);
     expect(docs.lookup("UP")).toMatch(/^TOP — Constant/);
   });
