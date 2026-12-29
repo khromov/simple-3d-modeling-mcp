@@ -242,7 +242,11 @@ Creating the container runs `npm ci && npm run build`, which needs network to do
 
 ### Releasing
 
-Releases are automated with [release-please](https://github.com/googleapis/release-please). Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `feat!:` …) on `main`; release-please keeps a release PR open with the next version and changelog. Merging it tags the release, publishes to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC, with provenance — no npm token is stored), and attaches `sketchpad-3d.mcpb` to the GitHub release.
+Releases are automated with [release-please](https://github.com/googleapis/release-please). Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `feat!:` …) on `main`; release-please keeps a release PR open with the next version and changelog. Merging it tags the release, publishes to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC, with provenance — no npm token is stored), and attaches `sketchpad-3d.mcpb` and its build provenance to the GitHub release.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability and how to check that a download was built from this repository.
 
 ## License
 

@@ -50,6 +50,14 @@ describe("parseOff", () => {
   it("rejects non-OFF input", () => {
     expect(() => parseOff(enc.encode("solid x"))).toThrow(/Not an OFF/);
   });
+
+  it("rejects counts and faces that cannot be right", () => {
+    const triangle = "OFF\n3 1 0\n0 0 0\n1 0 0\n0 1 0\n";
+    expect(() => parseOff(enc.encode("OFF 999999999999 1 0\n0 0 0\n"))).toThrow("OFF header has impossible counts");
+    expect(() => parseOff(enc.encode("OFF -1 0 0\n"))).toThrow("OFF header has impossible counts");
+    expect(() => parseOff(enc.encode(`${triangle}999999999999 0 1 2\n`))).toThrow("OFF face 0 malformed");
+    expect(() => parseOff(enc.encode(`${triangle}3 0 1 3\n`))).toThrow("OFF face 0 has no vertex 3");
+  });
 });
 
 describe("STL", () => {

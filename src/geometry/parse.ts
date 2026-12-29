@@ -36,6 +36,8 @@ export function parseOff(input: Uint8Array): Mesh {
   if (!tokens || tokens.length < 2) throw new Error("OFF header missing counts");
   const nv = parseInt(tokens[0], 10);
   const nf = parseInt(tokens[1], 10);
+  // Every vertex and face has a line of its own.
+  if (!(nv >= 0 && nf >= 0 && nv + nf <= text.length)) throw new Error("OFF header has impossible counts");
 
   const positions = new Float32Array(nv * 3);
   for (let i = 0; i < nv; i++) {
@@ -53,6 +55,11 @@ export function parseOff(input: Uint8Array): Mesh {
     const t = nextTokens();
     if (!t) throw new Error(`OFF face ${f} missing`);
     const n = parseInt(t[0], 10);
+    if (!(n >= 0 && n < t.length)) throw new Error(`OFF face ${f} malformed`);
+    for (let k = 1; k <= n; k++) {
+      const v = +t[k];
+      if (!(Number.isInteger(v) && v >= 0 && v < nv)) throw new Error(`OFF face ${f} has no vertex ${t[k]}`);
+    }
     const rest = t.slice(1 + n);
     let rgba: [number, number, number, number] = [0, 0, 0, 0];
     if (rest.length >= 3) {
