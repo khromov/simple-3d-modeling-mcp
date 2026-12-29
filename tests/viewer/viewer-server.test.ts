@@ -398,6 +398,18 @@ describe("ViewerServer", () => {
       expect(server.table.items.map((i) => i.id)).toEqual(["model"]);
     });
 
+    it("takes a copy of an object that is still on the table after another version was picked", async () => {
+      server = new ViewerServer();
+      await server.start();
+      push(server, "Thin");
+      push(server, "A");
+      server.setObjects(server.focused!, [pin("Pin")]);
+      const page = await openPage(server), of = looseKey(server.focused!.objectsRevision, 0);
+      page.send({ type: "request-model", version: 1 }); // still loading, or refused by the table: the pin is still there
+      page.change({ type: "add", item: { id: "copy", kind: "object", of } });
+      await vi.waitFor(() => expect(ids(page)).toEqual(["model", "copy"]));
+    });
+
     it("opens on the version the AI put objects around, until there is a new one or another one is picked", async () => {
       server = new ViewerServer();
       await server.start();

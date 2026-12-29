@@ -186,8 +186,8 @@ export class ViewerServer {
   /** The AI put objects around the selected version: pages that open start there and not at the newest, which lacks them. */
   private _selectedHasObjects = false;
   private _table: TableContents = NEW_TABLE;
-  /** The version each page was last sent. */
-  private readonly _shown = new WeakMap<WebSocket, ModelVersion>();
+  /** The versions each page was sent since the last one that went to all: its table can still hold any of them. */
+  private readonly _shown = new WeakMap<WebSocket, Set<ModelVersion>>();
   /** A tab asked for while no page was connected; the next page to connect starts there. */
   private _pendingTab: ViewerTab | undefined;
   /** Where files for a slicer go: a folder of this server alone, made on first use. */
@@ -487,7 +487,7 @@ export class ViewerServer {
 
   /** A model and the state of its force test, for a page that just opened or switched versions. */
   private sendModel(ws: WebSocket, model: ModelVersion): void {
-    this._shown.set(ws, model);
+    this._shown.set(ws, new Set(this._shown.get(ws)).add(model));
     ws.send(this.updateMessage(model));
     // A page that lost its connection missed what the AI changed meanwhile.
     ws.send(JSON.stringify({ type: "stress-setup", version: model.version, setup: this.lab.setup(model.version) }));
@@ -495,17 +495,17 @@ export class ViewerServer {
   }
 
   private broadcastModel(model: ModelVersion): void {
-    for (const ws of this._clients) this._shown.set(ws, model);
+    for (const ws of this._clients) this._shown.set(ws, new Set([model]));
     this.broadcast(this.updateMessage(model));
   }
 
   /**
-   * Whether a page shows this loose object. It can ask for a copy just when the AI replaces the objects: that copy
-   * would go with the old ones, but it comes too late for that, and would take up a place with nothing to see.
+   * Whether a page can have this loose object on its table, also when it is about to show another version or cannot.
+   * It can ask for a copy just when the AI replaces the objects: that copy would go with the old ones, but it comes
+   * too late for that, and would take up a place with nothing to see.
    */
   private shows(ws: WebSocket, key: string): boolean {
-    const model = this._shown.get(ws);
-    return model !== undefined && model.objects.filter((o) => !o.held).some((_, i) => looseKey(model.objectsRevision, i) === key);
+    return [...(this._shown.get(ws) ?? [])].some((model) => model.objects.filter((o) => !o.held).some((_, i) => looseKey(model.objectsRevision, i) === key));
   }
 
   /** Records a model version and notifies connected viewers. */
