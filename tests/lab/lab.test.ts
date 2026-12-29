@@ -35,6 +35,20 @@ describe("Lab", () => {
     expect(sent).toEqual([{ type: "stress-setup", version: 2, setup: edited }]);
   });
 
+  it("tells what a version has without giving it a setup", () => {
+    lab.setSetup(2, { ...defaultSetup(), temperature: 40 });
+    expect(lab.existingSetup(1)).toBeUndefined();
+    expect(lab.existingSetup(2)?.temperature).toBe(40);
+    lab.setSetup(2, { ...defaultSetup(), temperature: 50 });
+    expect(lab.setup(1).temperature).toBe(50); // looking at it before did not pin the 40
+    // What was filled in to be shown is not a setup that someone made for it, until it is tested as it is.
+    expect(lab.existingSetup(1)).toBeUndefined();
+    lab.setSetup(1, structuredClone(lab.setup(1)));
+    expect(lab.existingSetup(1)).toBeUndefined();
+    void lab.run(model(1)).catch(() => {});
+    expect(lab.existingSetup(1)?.temperature).toBe(50);
+  });
+
   it("does not take a setup that is saved unchanged for the last one edited", () => {
     lab.setSetup(1, { ...defaultSetup(), temperature: 25 });
     lab.setSetup(2, { ...defaultSetup(), temperature: 40 });

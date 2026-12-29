@@ -291,6 +291,9 @@ async function mainSession(s, rec, { browser }) {
   // Simple informational tools
   await call("ok", "get_version");
   await call("ok", "list_libraries");
+  await call("by name", "library_docs", { query: "threaded_rod" });
+  await call("by words", "library_docs", { query: "snap fit" });
+  await call("no query (schema)", "library_docs", {}, "isError");
   await call("ok", "cheatsheet");
 
   // validate
@@ -332,6 +335,9 @@ async function mainSession(s, rec, { browser }) {
   await call("place off the model", "stress_test", { code: shelf, supports: held, loads: [{ at: { point: [0, 0, 500] }, force: [0, 0, -5] }], quality: "fast" }, "isError");
   await call("unknown plastic (schema)", "stress_test", { code: shelf, print: { material: "wood" } }, "isError");
   await call("after a test", "stress_setup");
+  await call("earlier version", "stress_setup", { version: 1 });
+  await call("no such version", "stress_setup", { version: 999 }, "isError");
+  await call("no arguments object", "stress_setup", undefined);
   await call("no page open", "switch_viewer_tab", { tab: "stress" });
   await call("unknown tab (schema)", "switch_viewer_tab", { tab: "table" }, "isError");
 

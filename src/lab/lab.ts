@@ -32,6 +32,8 @@ const MAX_RESULTS = 8;
 
 interface Entry {
   setup?: StressSetup;
+  /** The setup was edited or tested for this version, and not only filled in by setup() to have something to show. */
+  own?: boolean;
   status: StressStatus;
   result?: StressResult;
   abort?: AbortController;
@@ -53,6 +55,15 @@ export class Lab {
     return entry.setup;
   }
 
+  /**
+   * The setup that was edited or tested for this version, if any. What setup() filled in does not count: a click
+   * on an old version in the viewer is enough for that, and gives it the setup of a newer one.
+   */
+  existingSetup(version: number): StressSetup | undefined {
+    const entry = this.entries.get(version);
+    return entry?.own ? entry.setup : undefined;
+  }
+
   /** True once someone has set up a test, as opposed to the untouched default. */
   get hasEditedSetup(): boolean {
     return this.lastEdited !== undefined;
@@ -63,6 +74,7 @@ export class Lab {
     const changed = JSON.stringify(entry.setup) !== JSON.stringify(setup);
     entry.setup = setup;
     if (!changed) return; // saved as it was: not an edit, so newer versions go on starting from the last real one
+    entry.own = true;
     this.lastEdited = setup;
     this.onMessage({ type: "stress-setup", version, setup });
     // The old result no longer belongs to what is on screen.
@@ -98,6 +110,7 @@ export class Lab {
     const { version } = model;
     const setup = this.setup(version);
     const entry = this.entry(version);
+    entry.own = true;
     entry.abort?.abort(new UserError("The force test was replaced by a newer one."));
     const abort = new AbortController();
     entry.abort = abort;
