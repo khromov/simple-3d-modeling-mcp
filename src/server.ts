@@ -26,8 +26,8 @@ import { renderStressPng } from "./lab/picture.js";
 import { describePrint, describeResult, describeSetup, materialTable } from "./lab/report.js";
 import { changePrint, loadSchema, printSchema, supportSchema, vec3, vec3Of } from "./lab/setup.js";
 import type { StressSetup } from "./lab/types.js";
-import { INLINE_VIEW_URI, inlineViewPage, PreviewStore, supportsInlineView, UI_EXTENSION, UI_MIME_TYPE } from "./inline/inline-view.js";
-import { MESH_TOOL, PREVIEW_META } from "./inline/protocol.js";
+import { INLINE_VIEW_URI, inlineViewPage, PreviewStore, supportsInlineView, UI_EXTENSION, UI_MIME_TYPE, viewerRuns } from "./inline/inline-view.js";
+import { MESH_TOOL, PREVIEW_META, VIEWER_TOOL } from "./inline/protocol.js";
 import { launch } from "./launch.js";
 import { bundledLibraryDocs } from "./library-docs.js";
 import { ModelService, type Model } from "./model-service.js";
@@ -53,6 +53,8 @@ export interface CreateServerOptions {
   /** Open the browser viewer automatically on the first render (default true). Never done for clients that show the model in the chat. */
   autoOpenViewer?: boolean;
   viewer?: ViewerServer;
+  /** Where models for the 3D view in the chat are kept, also for other processes (default: PREVIEW_DIR, in the user's cache folder). */
+  previewDir?: string;
   /** Opens a URL in the user's browser (overridable for tests). */
   openUrl?: (url: string) => void;
   /** Notes about configuration shown by get_version. */
@@ -311,7 +313,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
   const engine = opts.engine;
   const models = new ModelService(engine);
   const physics = new PhysicsService();
-  const previews = new PreviewStore();
+  const previews = new PreviewStore(undefined, opts.previewDir);
   let browserOpened = false;
 
   /** Whether the client that sent the current request shows models in the chat. Newer clients say so with every request, not once per session. */
@@ -380,8 +382,8 @@ export function createServer(opts: CreateServerOptions): AppServer {
   }
 
   /** The part of a result that tells the view in the chat which model to load. */
-  function preview(version: ModelVersion, spin?: boolean): Pick<ToolResult, "_meta"> {
-    return showsInline() ? { _meta: { [PREVIEW_META]: { ...previews.add(version), spin } } } : {};
+  async function preview(version: ModelVersion, spin?: boolean): Promise<Pick<ToolResult, "_meta">> {
+    return showsInline() ? { _meta: { [PREVIEW_META]: { ...(await previews.add(version)), spin, viewer: viewer.url ?? undefined } } } : {};
   }
 
   /** Adds the model to the viewer. The notes are lines for the result: how the objects shown with it fit, and where the user sees it. */
@@ -476,11 +478,30 @@ export function createServer(opts: CreateServerOptions): AppServer {
       // Clients without the view would offer it to the AI.
       enabled: showsInline,
     },
-    // Not through handle(): it only reads from memory, and the user should not wait for the AI's next render to see this one.
+    // Not through handle(): it only reads what is there already, and the user should not wait for the AI's next render to see this one.
     ({ preview: id, offset }) =>
       guarded(async () => {
         const chunk = await previews.read(id, offset);
         return { content: [text("A piece of the model, for the 3D view.")], structuredContent: chunk } as unknown as ToolResult;
+      }),
+  );
+
+  server.tool(
+    {
+      name: VIEWER_TOOL,
+      title: "Open the 3D view's model in the browser",
+      description: "Used by the 3D view in the chat to open the viewer that has the model it shows.",
+      schema: z.object({ viewer: z.string().regex(/^http:\/\/localhost:\d{1,5}$/).optional().describe("Address of that viewer, from the result of the tool that rendered the model") }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      _meta: { ui: { visibility: ["app"] } },
+      enabled: showsInline,
+    },
+    // Not through handle(), for the same reason. The model can be in the viewer of another process: see PreviewStore.
+    ({ viewer: address }) =>
+      guarded(async () => {
+        const url = address && (await viewerRuns(address)) ? address : await viewer.start();
+        openUrl(url);
+        return { content: [text(`Interactive 3D viewer: ${url}`)] };
       }),
   );
 
@@ -523,7 +544,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
           image(png),
           text(summary(model, outcome.cached, notes)),
         ],
-        ...preview(version),
+        ...(await preview(version)),
       };
     }),
   );
@@ -567,7 +588,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
           image(result.png),
           text(summary(model, outcome.cached, [`Layout: ${result.layout}`, ...notes])),
         ],
-        ...preview(version),
+        ...(await preview(version)),
       };
     }),
   );
@@ -621,7 +642,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       }
       return {
         content: [image(apng), text(summary(model, outcome.cached, notes))],
-        ...preview(version, true),
+        ...(await preview(version, true)),
       };
     }),
   );
@@ -844,7 +865,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       if (moved.length > 0) lines.push(`Beside the model because they have no position and something is in the way where they were drawn: ${moved.map(nameOf).join(", ")}. Pass a position to put one in its place, for example a lid on its box.`);
       if (clumps.length > 0) lines.push(`Made of solids that are not joined to each other, but one body on the table: ${clumps.map((c) => `${nameOf(c.entry)} (${c.solids} solids)`).join(", ")}. Give each solid an entry of its own, or draw one and use count, to let the user pick them up one by one.`);
       lines.push(whereShown(viewerUrl));
-      return { content: [image(png), text(lines.filter(Boolean).join("\n\n"))], ...preview(version) };
+      return { content: [image(png), text(lines.filter(Boolean).join("\n\n"))], ...(await preview(version)) };
     }),
   );
 

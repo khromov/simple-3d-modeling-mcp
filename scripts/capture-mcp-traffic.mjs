@@ -129,7 +129,9 @@ function fakeBrowser(dir) {
 // ---------------------------------------------------------------------------
 
 function startSession(outDir, browser) {
-  const env = { ...process.env, OPENSCAD_AUTO_OPEN_VIEWER: "false", OPENSCAD_OUTPUT_DIR: outDir };
+  // Not the user's home, where the models for the view in the chat are kept.
+  const home = join(outDir, "..", "home");
+  const env = { ...process.env, HOME: home, USERPROFILE: home, OPENSCAD_AUTO_OPEN_VIEWER: "false", OPENSCAD_OUTPUT_DIR: outDir };
   if (browser) env.PATH = `${browser.bin}${delimiter}${env.PATH}`;
   const child = spawn(runtime, [resolve(entry)], { env, stdio: ["pipe", "pipe", "pipe"] });
   child.stdin.on("error", () => {}); // EPIPE after a crash shows up as a missing response instead
@@ -391,6 +393,20 @@ async function mainSession(s, rec, { browser }) {
 }
 
 /** A client that shows models in the chat (MCP Apps): what the view in it asks for. */
+const inlineView = { preview: undefined };
+
+/** The view can talk to another copy of the server than the one that made the model. */
+async function otherProcessSession(s, rec, { browser }) {
+  rec("initialize", await s.request(1, ...init("2025-11-25", { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } })));
+  rec("tools/call read_preview_mesh: made by another process", await s.request(2, "tools/call", { name: "read_preview_mesh", arguments: { preview: inlineView.preview, offset: 0 } }), "result");
+  if (!browser) return []; // it would open a real browser
+  // The process that made the model has ended, so this one opens its own viewer.
+  const opened = await s.request(3, "tools/call", { name: "open_preview_viewer", arguments: { viewer: "http://localhost:1" } });
+  rec("tools/call open_preview_viewer", opened);
+  const url = await browser.openedUrl(), reply = opened.receive.find((m) => m.id === 3)?.result?.content?.[0].text;
+  return url && reply?.includes(url) ? [] : [`open_preview_viewer opened "${url}" in the browser, but replied "${reply}"`];
+}
+
 async function inlineViewSession(s, rec) {
   const issues = [];
   let id = 0;
@@ -408,6 +424,7 @@ async function inlineViewSession(s, rec) {
   const render = await req("tools/call render", "tools/call", { name: "render", arguments: { code: "cube([40, 20, 10]);", width: 64, height: 64 } });
   const preview = render?._meta?.["sketchpad-3d/preview"]?.id;
   await req("tools/call read_preview_mesh", "tools/call", { name: "read_preview_mesh", arguments: { preview, offset: 0 } });
+  inlineView.preview = preview;
   await req("tools/call read_preview_mesh: unknown", "tools/call", { name: "read_preview_mesh", arguments: { preview: "old", offset: 0 } }, "isError");
   return issues;
 }
@@ -416,7 +433,6 @@ async function main() {
   const tempDir = mkdtempSync(join(tmpdir(), "mcp-traffic-"));
   const outDir = join(tempDir, "out");
   mkdirSync(outDir);
-  const browser = CAN_FAKE_BROWSER ? fakeBrowser(tempDir) : undefined;
   const normalize = makeNormalizer(outDir);
   const problems = [];
   const transcript = { entry, problems, sessions: [] };
@@ -433,6 +449,7 @@ async function main() {
 
   /** Runs one session; returns false if it had to be aborted (no point starting more). */
   const run = async (name, scenario) => {
+    const browser = CAN_FAKE_BROWSER ? fakeBrowser(mkdtempSync(join(tempDir, "browser-"))) : undefined; // sessions run at the same time
     const s = startSession(outDir, browser);
     const exchanges = [];
     // "<OUT>" in arguments is a placeholder for the temp folder
@@ -481,6 +498,7 @@ async function main() {
       // The SDK accepted any string here; tmcp rejects a malformed version.
       ["negotiate garbage", async (s, rec) => rec("initialize", await s.request(1, ...init("garbage")), "any")],
       ["inline view", inlineViewSession],
+      ["inline view in another process", otherProcessSession],
       ["before initialize", async (s, rec) => rec("tools/list before initialize", await s.request(1, "tools/list"))],
       [
         "malformed input",

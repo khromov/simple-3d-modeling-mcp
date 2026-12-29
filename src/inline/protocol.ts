@@ -11,6 +11,9 @@ export const PREVIEW_META = "sketchpad-3d/preview";
 /** The tool the view loads the model with. It is hidden from the AI. */
 export const MESH_TOOL = "read_preview_mesh";
 
+/** The tool behind the view's button for the viewer in the browser. Hidden from the AI too, which has open_viewer. */
+export const VIEWER_TOOL = "open_preview_viewer";
+
 export interface Preview {
   /** Names the model for MESH_TOOL. Not reused after a restart of the server. */
   id: string;
@@ -22,6 +25,8 @@ export interface Preview {
   objects: string[];
   /** Start with the model turning. */
   spin?: boolean;
+  /** Address of the viewer that has this model in its history, for VIEWER_TOOL. */
+  viewer?: string;
 }
 
 /**

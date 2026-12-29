@@ -104,6 +104,10 @@
       "description": "Load the model into the 3D view in the chat (used by the view, not by the AI)"
     },
     {
+      "name": "open_preview_viewer",
+      "description": "Open the browser viewer that has the model of the 3D view in the chat (used by the view, not by the AI)"
+    },
+    {
       "name": "cheatsheet",
       "description": "OpenSCAD and BOSL2 quick reference"
     },

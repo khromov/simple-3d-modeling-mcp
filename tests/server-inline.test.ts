@@ -6,7 +6,7 @@ import type { CallToolResult } from "tmcp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WasmEngine } from "../src/engine/wasm-engine.js";
 import { INLINE_VIEW_URI, UI_EXTENSION, UI_MIME_TYPE } from "../src/inline/inline-view.js";
-import { MESH_TOOL, PREVIEW_META, type Preview } from "../src/inline/protocol.js";
+import { MESH_TOOL, PREVIEW_META, VIEWER_TOOL, type Preview } from "../src/inline/protocol.js";
 import { createServer, type AppServer } from "../src/server.js";
 import { loadMeshes } from "../viewer/src/inline/load.js";
 
@@ -26,7 +26,7 @@ describe("3D view in the chat (MCP Apps)", () => {
   let plain: Session;
 
   beforeAll(async () => {
-    app = createServer({ engine: new WasmEngine(), outputDir: outDir, openUrl: (u) => opened.push(u) });
+    app = createServer({ engine: new WasmEngine(), outputDir: outDir, previewDir: join(outDir, "previews"), openUrl: (u) => opened.push(u) });
     transport = new InMemoryTransport(app.server);
     session = transport.session();
     const init = await session.initialize("2025-06-18", UI, { name: "with-view", version: "0" });
@@ -47,7 +47,7 @@ describe("3D view in the chat (MCP Apps)", () => {
       const { tools } = await client.listTools();
       const linked = tools.filter((t) => (t._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri === INLINE_VIEW_URI).map((t) => t.name);
       expect(linked.sort()).toEqual(["render", "render_multiview", "render_turntable", "show_with_model"]);
-      expect(tools.find((t) => t.name === MESH_TOOL)?._meta).toEqual({ ui: { visibility: ["app"] } });
+      for (const name of [MESH_TOOL, VIEWER_TOOL]) expect(tools.find((t) => t.name === name)?._meta).toEqual({ ui: { visibility: ["app"] } });
     }
   });
 
@@ -120,9 +120,37 @@ describe("3D view in the chat (MCP Apps)", () => {
     opened.length = 0;
   });
 
+  it("shows a model that another process made, and opens the viewer that has it", async () => {
+    // Claude Desktop can run two copies of the server: one for the AI's tool calls, one that the view talks to.
+    const opened2: string[] = [];
+    const app2 = createServer({ engine: new WasmEngine(), outputDir: outDir, previewDir: join(outDir, "previews"), openUrl: (u) => opened2.push(u) });
+    const transport2 = new InMemoryTransport(app2.server);
+    const view = transport2.stateless({ clientCapabilities: UI });
+    try {
+      const preview = previewOf(await session.callTool("render", { code: "cube([7, 8, 9]);", ...small }))!;
+      const host = { callTool: (name: string, args?: Record<string, unknown>) => view.callTool(name, args) as Promise<object> };
+      expect((await loadMeshes(host, preview))[0].triangles).toBe(12);
+
+      await view.callTool(VIEWER_TOOL, { viewer: preview.viewer });
+      expect(opened2).toEqual([app.viewer.url]);
+      expect(app2.viewer.isRunning).toBe(false);
+      // Its process has ended: better a viewer without the model than a page that does not load.
+      for (const viewer of ["http://localhost:1", undefined]) {
+        await view.callTool(VIEWER_TOOL, { viewer });
+        expect(opened2.at(-1)).toBe(app2.viewer.url);
+      }
+      expect(await view.callTool(VIEWER_TOOL, { viewer: "https://example.com" })).toMatchObject({ isError: true });
+      expect(opened2).toHaveLength(3);
+      expect(opened).toEqual([]);
+    } finally {
+      await transport2.close();
+      await app2.close();
+    }
+  });
+
   it("changes nothing for clients without the view", async () => {
     const { tools } = await plain.listTools();
-    expect(tools.map((t) => t.name)).not.toContain(MESH_TOOL);
+    for (const name of [MESH_TOOL, VIEWER_TOOL]) expect(tools.map((t) => t.name)).not.toContain(name);
     expect(tools.filter((t) => t._meta)).toEqual([]);
     const { resources } = await plain.listResources();
     expect(resources.map((r) => r.uri)).not.toContain(INLINE_VIEW_URI);
@@ -138,7 +166,8 @@ describe("3D view in the chat (MCP Apps)", () => {
 describe("3D view in the chat: without it, the browser still opens", () => {
   it("opens on the first render of a client that cannot show the model", async () => {
     const opened: string[] = [];
-    const app = createServer({ engine: new WasmEngine(), outputDir: tmpdir(), openUrl: (u) => opened.push(u) });
+    const previewDir = mkdtempSync(join(tmpdir(), "s3d-previews-"));
+    const app = createServer({ engine: new WasmEngine(), outputDir: tmpdir(), previewDir, openUrl: (u) => opened.push(u) });
     const transport = new InMemoryTransport(app.server);
     const [withView, without] = [transport.session(), transport.session()];
     await withView.initialize("2025-06-18", UI, { name: "with-view", version: "0" });
@@ -151,6 +180,7 @@ describe("3D view in the chat: without it, the browser still opens", () => {
     } finally {
       await transport.close();
       await app.close();
+      rmSync(previewDir, { recursive: true, force: true });
     }
   });
 });
