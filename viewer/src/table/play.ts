@@ -383,8 +383,19 @@ export class TablePlay {
     const t = this.#find(id);
     if (!t) return;
     if (t.kind === "model") void this.#copy(() => ({ version: t.version, title: t.name }));
-    else if (t.kind === "object") this.#select(this.#place({ kind: "object", name: t.name }, t.data, t.own));
+    else if (t.kind === "object") void this.#copyLoose(t);
     else void this.addObject(t.kind);
+  }
+
+  /** The objects can be replaced while it waits, and the copies with them: then the new one of that name is copied. */
+  async #copyLoose({ name, data }: Thing): Promise<void> {
+    await this.#busy(async () => {
+      await this.#untilFollowed();
+      if (this.#closed) return;
+      const from = this.#loose.find((o) => o.what.data === data) ?? this.#loose.find((o) => o.name === name);
+      if (!from) throw new Error(`"${name}" is no longer shown with the model, so there is nothing to copy.`);
+      this.#select(this.#place({ kind: "object", name }, from.what.data, from.what.mass));
+    });
   }
 
   remove(id: number): void {

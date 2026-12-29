@@ -364,6 +364,21 @@ describe("the table of the Try it tab", () => {
     expect((await things()).map((t) => t.version)).toEqual([2]);
   });
 
+  it("copies an object of the AI's while the AI is replacing them", async () => {
+    await play.follow(shown(1, [object("Coin", coinMesh, false, 0.007)], 1), print());
+    const next = play.follow(shown(1, [object("Coin", coinMesh, false, 0.009)], 2), print());
+    play.duplicate((await settled()).things.at(-1)!.id);
+    await next;
+    // Not the old one, which goes when the new ones arrive.
+    await vi.waitFor(async () => expect((await things()).slice(1).map((t) => [t.name, t.grams])).toEqual([["Coin", 9], ["Coin", 9]]));
+
+    const other = play.follow(shown(1, [object("Shell", coinMesh, false, 0.002)], 3), print());
+    play.duplicate(last.things.at(-1)!.id);
+    await other;
+    await vi.waitFor(async () => expect((await settled()).problem).toBe('"Coin" is no longer shown with the model, so there is nothing to copy.'));
+    expect((await things()).slice(1).map((t) => t.name)).toEqual(["Shell"]);
+  });
+
   it("resets a copy to its own place when the one the AI placed around the model is gone", async () => {
     const dice = copies("Die", 3, 0.02).map((o, i) => ({ ...o, anywhere: i > 0 }));
     await play.follow(shown(1, dice, 1), print());
