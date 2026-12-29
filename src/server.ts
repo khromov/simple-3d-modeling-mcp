@@ -113,7 +113,7 @@ const sourceShape = {
 
 const titleSchema = z.string().max(80).optional().describe("Short name for this version, shown in the viewer history (e.g. \"phone stand v2\")");
 
-/** Has clients that support MCP Apps show the result of a tool in the 3D view, in the chat. Others ignore it. */
+/** `_meta` of a tool that has the client show its result in the 3D view, in the chat. Only for clients with the view. */
 const SHOWS_MODEL = { ui: { resourceUri: INLINE_VIEW_URI } };
 
 const viewEnum = z.enum(["front", "back", "right", "left", "top", "bottom", "perspective", "iso"]);
@@ -486,7 +486,9 @@ export function createServer(opts: CreateServerOptions): AppServer {
         title: titleSchema,
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
-      _meta: SHOWS_MODEL,
+      get _meta() {
+        return showsInline() ? SHOWS_MODEL : undefined;
+      },
     },
     handle(async (args) => {
       const camera = parseView(args.view);
@@ -528,7 +530,9 @@ export function createServer(opts: CreateServerOptions): AppServer {
         title: titleSchema,
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
-      _meta: SHOWS_MODEL,
+      get _meta() {
+        return showsInline() ? SHOWS_MODEL : undefined;
+      },
     },
     handle(async (args) => {
       const views = (args.views ?? ["front", "right", "top", "perspective"]).map((v) => resolvePreset(v) as PresetView);
@@ -575,7 +579,9 @@ export function createServer(opts: CreateServerOptions): AppServer {
         title: titleSchema,
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
-      _meta: SHOWS_MODEL,
+      get _meta() {
+        return showsInline() ? SHOWS_MODEL : undefined;
+      },
     },
     handle(async (args) => {
       const { src, outcome } = await loadModel(args, args.params);
@@ -734,7 +740,9 @@ export function createServer(opts: CreateServerOptions): AppServer {
         height: z.number().int().min(64).max(2048).optional().describe("Image height in pixels (default 768)"),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
-      _meta: SHOWS_MODEL,
+      get _meta() {
+        return showsInline() ? SHOWS_MODEL : undefined;
+      },
     },
     handle(async (args) => {
       const camera = parseView(args.view);

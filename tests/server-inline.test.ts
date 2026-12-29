@@ -117,6 +117,7 @@ describe("3D view in the chat (MCP Apps)", () => {
   it("changes nothing for clients without the view", async () => {
     const { tools } = await plain.listTools();
     expect(tools.map((t) => t.name)).not.toContain(MESH_TOOL);
+    expect(tools.filter((t) => t._meta)).toEqual([]);
     const { resources } = await plain.listResources();
     expect(resources.map((r) => r.uri)).not.toContain(INLINE_VIEW_URI);
     const r = await plain.callTool("render", { code: "cube(14);", ...small });
