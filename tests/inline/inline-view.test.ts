@@ -1,10 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, utimesSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Mesh } from "../../src/geometry/mesh.js";
 import { computeStats } from "../../src/geometry/stats.js";
-import { PreviewStore, supportsInlineView, UI_EXTENSION, UI_MIME_TYPE } from "../../src/inline/inline-view.js";
+import { PreviewStore, supportsInlineView, UI_EXTENSION, UI_MIME_TYPE, viewerRuns } from "../../src/inline/inline-view.js";
 import { MESH_TOOL } from "../../src/inline/protocol.js";
 import type { PlacedObject } from "../../src/lab/objects.js";
 import { ViewerState } from "../../src/viewer/viewer-state.js";
@@ -130,9 +132,53 @@ describe("inline view: loading a model", () => {
     expect(readdirSync(dir)).toHaveLength(1);
   });
 
+  it("keeps the model it just saved, also when the others seem to be newer", async () => {
+    const dir = newDir(), state = new ViewerState(), store = new PreviewStore(2, dir);
+    for (const size of [1, 2]) await store.add(version(box([0, 0, 0], [size, size, size]), state));
+    const later = new Date(Date.now() + 3600 * 1000); // the clock was set back
+    for (const name of readdirSync(dir)) utimesSync(join(dir, name), later, later);
+    const preview = await new PreviewStore(2, dir).add(version(lShape()));
+    expect(readdirSync(dir)).toHaveLength(2);
+    expect(await loadMeshes(connectedTo(new PreviewStore(2, dir)), preview)).toHaveLength(1);
+  });
+
+  it("clears up what an interrupted save left, but not what another process is writing", async () => {
+    const dir = newDir(), store = new PreviewStore(30, dir), state = new ViewerState();
+    await store.add(version(lShape(), state));
+    const [left, current] = ["1", "2"].map((n) => join(dir, `${n.repeat(8)}-1111-1111-1111-111111111111_1.0.gz.tmp`));
+    for (const path of [left, current]) writeFileSync(path, "part");
+    const yesterday = new Date(Date.now() - 24 * 3600 * 1000);
+    utimesSync(left, yesterday, yesterday);
+    await store.add(version(box([0, 0, 0], [1, 1, 1]), state));
+    expect([left, current].map((path) => existsSync(path))).toEqual([false, true]);
+  });
+
+  it.skipIf(process.platform === "win32")("clears up the rest when another process was faster with one of the files", async () => {
+    const dir = newDir(), state = new ViewerState(), store = new PreviewStore(1, dir);
+    await store.add(version(lShape(), state));
+    symlinkSync(join(dir, "gone"), join(dir, "00000000-1111-1111-1111-111111111111_1.0.gz")); // listed, but not there
+    await store.add(version(box([0, 0, 0], [1, 1, 1]), state));
+    expect(readdirSync(dir).filter((name) => existsSync(join(dir, name)))).toHaveLength(1);
+  });
+
   it("still shows models when it cannot write files", async () => {
     const store = new PreviewStore(30, join(process.execPath, "previews")); // inside a file
     expect(await loadMeshes(connectedTo(store), await store.add(version(lShape())))).toHaveLength(1);
+  });
+});
+
+describe("inline view: which viewer the button opens", () => {
+  it("takes a viewer that is busy for one that runs, and one that is gone for gone", async () => {
+    const busy = createServer(() => {}); // a render can keep it from answering for seconds
+    await new Promise<void>((r) => busy.listen(0, "127.0.0.1", r));
+    const url = `http://localhost:${(busy.address() as AddressInfo).port}`;
+    try {
+      expect(await viewerRuns(url, 100)).toBe(true);
+    } finally {
+      busy.closeAllConnections();
+      await new Promise((r) => busy.close(r));
+    }
+    expect(await viewerRuns(url, 100)).toBe(false);
   });
 });
 

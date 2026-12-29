@@ -46,9 +46,11 @@ const CACHES: Partial<Record<NodeJS.Platform, string>> = { darwin: "Library/Cach
 export const PREVIEW_DIR = join(homedir(), CACHES[platform()] ?? ".cache", "sketchpad-3d", "previews");
 
 const MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+/** A file that is not complete after this long never will be. */
+const MAX_WRITING_MS = 3600 * 1000;
 
 const ID = /^([0-9a-f-]{36})\/(\d+\.\d+)$/;
-const FILE = /^[0-9a-f-]{36}_\d+\.\d+\.gz$/;
+const FILE = /^[0-9a-f-]{36}_\d+\.\d+\.gz(\.tmp)?$/;
 
 /**
  * The models that views in the chat can load. The oldest ones go first: their views then show the tool's picture.
@@ -96,12 +98,26 @@ export class PreviewStore {
     await mkdir(this.dir, { recursive: true, mode: 0o700 });
     const file = this.#fileOf(id);
     // Under its name only once it is complete.
-    await writeFile(`${file}.tmp`, packed, { mode: 0o600 });
-    await rename(`${file}.tmp`, file);
-    const names = (await readdir(this.dir)).filter((name) => FILE.test(name));
-    const files = await Promise.all(names.map(async (name) => ({ path: join(this.dir, name), time: (await stat(join(this.dir, name))).mtimeMs })));
-    files.sort((a, b) => b.time - a.time);
-    const old = files.filter(({ time }, i) => i >= this.maxPreviews || time < Date.now() - MAX_AGE_MS);
+    try {
+      await writeFile(`${file}.tmp`, packed, { mode: 0o600 });
+      await rename(`${file}.tmp`, file);
+    } catch (e) {
+      await rm(`${file}.tmp`, { force: true });
+      throw e;
+    }
+    await this.#cleanUp(file);
+  }
+
+  /** Removes the oldest files, but not the one just saved. Other processes do the same, so any file can be gone by now. */
+  async #cleanUp(saved: string): Promise<void> {
+    const paths = (await readdir(this.dir)).filter((name) => FILE.test(name)).map((name) => join(this.dir, name));
+    const files = await Promise.all(paths.map(async (path) => ({ path, time: await stat(path).then((s) => s.mtimeMs, () => 0) })));
+    const [unfinished, others] = [files.filter((f) => f.path.endsWith(".tmp")), files.filter((f) => !f.path.endsWith(".tmp") && f.path !== saved)];
+    others.sort((a, b) => b.time - a.time);
+    const old = [
+      ...others.filter(({ time }, i) => i >= this.maxPreviews - 1 || time < Date.now() - MAX_AGE_MS),
+      ...unfinished.filter(({ time }) => time < Date.now() - MAX_WRITING_MS),
+    ];
     await Promise.all(old.map(({ path }) => rm(path, { force: true })));
   }
 
@@ -124,13 +140,14 @@ export class PreviewStore {
   }
 }
 
-/** Whether a viewer answers there. The one that has the model can be gone: its process may have ended since. */
-export async function viewerRuns(url: string): Promise<boolean> {
+/** Whether a viewer runs there. The one that has the model can be gone: its process may have ended since. */
+export async function viewerRuns(url: string, patienceMs = 2000): Promise<boolean> {
   try {
     // Not "localhost", which can stand for two addresses of which only one answers.
-    const res = await fetch(new URL("/lab/materials", url.replace("localhost", "127.0.0.1")), { signal: AbortSignal.timeout(2000) });
+    const res = await fetch(new URL("/lab/materials", url.replace("localhost", "127.0.0.1")), { signal: AbortSignal.timeout(patienceMs) });
     return res.ok && Array.isArray(((await res.json()) as { materials?: unknown }).materials);
-  } catch {
-    return false;
+  } catch (e) {
+    // It took the connection and is busy, as during a long turntable: the page loads once that is done. One that is gone refuses at once.
+    return (e as Error).name === "TimeoutError";
   }
 }
