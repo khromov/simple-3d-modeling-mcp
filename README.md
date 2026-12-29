@@ -15,8 +15,6 @@ An MCP (Model Context Protocol) server that lets anyone create, iterate on, and 
 
 [▶ Watch the trailer](https://khromov.github.io/sketchpad-3d-model-mcp/trailer.mp4) (40 seconds, with music)
 
-Published on npm as `sketchpad-3d-model-mcp` (formerly `@khromov/simple-3d-modeling-mcp`). Based on [mazzanfar/simple-3d-modeling-mcp](https://github.com/mazzanfar/simple-3d-modeling-mcp).
-
 ## Features
 
 - **Zero setup** — `npx sketchpad-3d-model-mcp` and go. No OpenSCAD install, no PATH configuration.
