@@ -364,6 +364,19 @@ describe("the table of the Try it tab", () => {
     expect((await things()).map((t) => t.version)).toEqual([2]);
   });
 
+  it("resets a copy to its own place when the one the AI placed around the model is gone", async () => {
+    const dice = copies("Die", 3, 0.02).map((o, i) => ({ ...o, anywhere: i > 0 }));
+    await play.follow(shown(1, dice, 1), print());
+    rest();
+    const [first, second] = (await settled()).things.filter((t) => t.kind === "object");
+    const [x, y] = stage.poses.get(second.id)!.position;
+    play.remove(first.id);
+    play.resetObjects();
+    rest();
+    expect(second.name).toBe("Die 2");
+    expect(Math.hypot(stage.poses.get(second.id)!.position[0] - x, stage.poses.get(second.id)!.position[1] - y)).toBeLessThan(3);
+  });
+
   it("says why something could not be added", async () => {
     await play.follow(shown(1), print());
     vi.stubGlobal("fetch", async () => ({ ok: false, status: 404 }));

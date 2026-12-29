@@ -111,6 +111,8 @@ interface Thing {
   at: [number, number];
   rotation: Quat;
   fallen: boolean;
+  /** The AI gave it a place around the model: "Reset objects" puts it back there, and not at `home`. */
+  around: boolean;
 }
 
 interface VersionData {
@@ -716,7 +718,7 @@ export class TablePlay {
       what.kind === "model" || what.kind === "object"
         ? world.addModel(data!.shape, combineMass([mass!, ...data!.held.map((h) => h.mass)]), { friction: this.#print.friction })
         : world.addObject(what.kind);
-    const thing: Thing = { ...what, data, own: mass, id: this.#nextId++, body, home: [0, 0], at: [0, 0], rotation: UPRIGHT, fallen: false };
+    const thing: Thing = { ...what, data, own: mass, id: this.#nextId++, body, home: [0, 0], at: [0, 0], rotation: UPRIGHT, fallen: false, around: false };
     this.#things.push(thing);
     if (what.kind === "model" || what.kind === "object") this.stage.addModel(thing.id, data!.key, data!.mesh);
     else this.stage.addObject(thing.id, what.kind);
@@ -763,7 +765,9 @@ export class TablePlay {
     for (const { name, anywhere, what } of [...this.#loose].sort((a, b) => Number(a.anywhere) - Number(b.anywhere))) {
       try {
         const thing = this.#place({ kind: "object", name }, what.data, what.mass);
-        if (thing && !anywhere) this.#putAroundModel(thing);
+        if (!thing || anywhere) continue;
+        thing.around = true;
+        this.#putAroundModel(thing);
       } catch (e) {
         problem ??= e;
       }
@@ -773,8 +777,7 @@ export class TablePlay {
 
   /** A loose object that the AI gave a place around the model, as opposed to its copies and to what can go anywhere. */
   #aroundModel(t: Thing): boolean {
-    if (t.kind !== "object" || this.#loose.find((o) => o.what.data === t.data)?.anywhere !== false) return false;
-    return this.#things.find((o) => o.data === t.data) === t && this.#things.some((o) => o.version === this.#current?.version);
+    return t.around && this.#things.some((o) => o.version === this.#current?.version);
   }
 
   #putAroundModel(t: Thing): void {
