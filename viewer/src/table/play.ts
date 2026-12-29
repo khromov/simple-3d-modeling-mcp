@@ -174,6 +174,8 @@ export class TablePlay {
   #arrangeTurn = 0;
   /** Added here and not on the table yet: it is selected once it is. */
   #added: string | null = null;
+  /** All that was added here and is not on the table yet: what the table cannot take goes off the list again. */
+  readonly #adding = new Set<string>();
   /** What there is no room for. */
   #waiting: string[] = [];
   /** Objects whose weight follows the print settings: their number on the server and where the weight goes. */
@@ -187,8 +189,11 @@ export class TablePlay {
   #working = 0;
   /** The camera has found its place: before that it looks at the table from much too close. */
   #framed = false;
+  /** What went wrong with the last thing this page was asked for; changes made in other pages leave it. */
   #problem: string | null = null;
-  /** The problem is that the table refused a version, so that the one before it is still there. */
+  /** What is on the list and cannot be put on the table. Every #arrange() finds it out anew. */
+  #unplaced: string | null = null;
+  /** The table refused the version to show: the one before it is still there, if there was one. */
   #refused = false;
   #nextId = 1;
   #stillFor = 0;
@@ -252,6 +257,8 @@ export class TablePlay {
     }
     if (this.#closed) return;
     const turn = ++this.#followTurn;
+    this.#problem = null;
+    this.#refused = false;
     await this.#busy(async () => {
       this.#print = print;
       const changed = this.#current?.revision !== revision;
@@ -303,13 +310,16 @@ export class TablePlay {
       if (this.#print !== print && this.#printed.length > 0) void this.setPrint(this.#print!);
       await this.#arrange();
     });
-    if (turn === this.#followTurn) this.#refused = this.#problem !== null && !(this.#current?.version === version && this.#current.revision === revision);
+    if (turn !== this.#followTurn) return;
+    this.#refused = this.#problem !== null && !(this.#current?.version === version && this.#current.revision === revision);
+    if (this.#refused && !this.#current) await this.#busy(() => this.#arrange()); // everything but the model
   }
 
   /** New print settings change how much every printed copy weighs, and how it balances and slips. */
   async setPrint(print: Print): Promise<void> {
     this.#print = print;
     const turn = ++this.#printTurn;
+    this.#forgetProblem();
     await this.#busy(async () => {
       const world = await this.#ready;
       const versions = [...new Set(this.#things.flatMap((t) => t.version ?? []))];
@@ -347,7 +357,7 @@ export class TablePlay {
   async arrange(contents: TableContents): Promise<void> {
     this.#contents = contents;
     this.#cleared ??= contents.cleared;
-    if (!this.#current) return; // the first version brings everything along
+    if (!this.#current && !this.#refused) return; // the first version brings everything along
     await this.#busy(() => this.#arrange());
   }
 
@@ -355,8 +365,9 @@ export class TablePlay {
   #wanted(): TableItem[] {
     const { items, removed } = this.#contents;
     const loose = this.#loose.map(({ data: { key } }): TableItem => ({ id: key, kind: "object", of: key }));
-    // Copies of a loose object belong to the versions that are shown with it.
-    return [...items.filter((i) => i.kind !== "object" || loose.some((l) => l.id === i.of)), ...loose.filter((l) => !removed.includes(l.id))];
+    // Copies of a loose object belong to the versions that are shown with it. No version on show: the table refused the first.
+    const shows = (i: TableItem) => (i.kind === "object" ? loose.some((l) => l.id === i.of) : this.#current !== null || !isOnShow(i));
+    return [...items.filter(shows), ...loose.filter((l) => !removed.includes(l.id))];
   }
 
   /** Takes away what is not in the contents, then puts down what is missing. Everything else stays as it lies. */
@@ -382,6 +393,10 @@ export class TablePlay {
         await this.#put(item, () => turn === this.#arrangeTurn);
       } catch (e) {
         problems.push(e); // too thin for the table, or gone from the server; the others still go down
+        // Left on the list, it would take up a place in every page, with nothing to see and nothing to remove.
+        if (this.#closed || !this.#adding.delete(item.id)) return;
+        this.#fail(e);
+        this.#request({ type: "remove", id: item.id });
       }
     };
     for (const item of missing.filter(isOnShow)) await put(item);
@@ -391,12 +406,12 @@ export class TablePlay {
       this.#recenter = false;
       this.#lookAt(this.#things[0]);
       this.stage.resetView();
-    } else if (!this.#framed) {
+    } else if (!this.#framed && this.#current) {
       this.stage.frame([0, 0, 0], EMPTY_VIEW); // everything was taken off before this page opened
       this.#framed = true;
     }
+    this.#unplaced = problems.length > 0 ? messageOf(problems[0]) : null;
     this.#wake();
-    if (problems.length > 0) throw problems[0];
   }
 
   /** Puts one item of the contents on the table, unless `valid` says that they have changed meanwhile. */
@@ -421,6 +436,7 @@ export class TablePlay {
     }
     if (thing.key === this.#added || (this.#selected === null && thing.onShow)) this.#selected = thing.id;
     if (thing.key === this.#added) this.#added = null;
+    this.#adding.delete(thing.key);
     this.#wake();
   }
 
@@ -432,7 +448,14 @@ export class TablePlay {
 
   #add(item: TableItem): void {
     this.#added = item.id;
-    this.#request({ type: "add", item });
+    this.#adding.add(item.id);
+    this.#ask({ type: "add", item });
+  }
+
+  /** What the user does here with the things on the table: it happens in every page. */
+  #ask(change: TableChange): void {
+    this.#forgetProblem();
+    this.#request(change);
   }
 
   /** Another copy of a version; the one on show by default. */
@@ -454,12 +477,12 @@ export class TablePlay {
 
   remove(id: number): void {
     const t = this.#find(id);
-    if (t) this.#request({ type: "remove", id: t.key });
+    if (t) this.#ask({ type: "remove", id: t.key });
   }
 
   /** Back to one copy of the version on show in the middle of the table, and what the AI shows beside it. */
   startOver(): void {
-    this.#request({ type: "clear" });
+    this.#ask({ type: "clear" });
   }
 
   #take(t: Thing): void {
@@ -907,8 +930,6 @@ export class TablePlay {
 
   async #busy(work: () => Promise<void>): Promise<void> {
     this.#working++;
-    this.#problem = null;
-    this.#refused = false;
     this.#changed();
     try {
       await work();
@@ -926,9 +947,16 @@ export class TablePlay {
     return n === 0 ? null : `The table is full: ${MAX_THINGS} things at most. Remove ${n === 1 ? "one" : n} to make room for ${this.#waiting.join(", ")}.`;
   }
 
+  /** Something else is asked for here. Why the version to show is not on the table stays: it still is not. */
+  #forgetProblem(): void {
+    if (this.#refused) return;
+    this.#problem = null;
+    this.#changed();
+  }
+
   #fail(e: unknown): void {
     if (this.#closed) return;
-    this.#problem = e instanceof Error ? e.message : String(e);
+    this.#problem = messageOf(e);
     this.#changed();
   }
 
@@ -960,12 +988,14 @@ export class TablePlay {
       push: this.#push,
       ready: this.#framed,
       working: this.#working > 0 ? "Working out how the model touches things…" : null,
-      problem: this.#problem ?? this.#noRoom(),
+      problem: this.#problem ?? this.#unplaced ?? this.#noRoom(),
       missingWalls: shapes.filter((s) => s.ratio < TRUE_SHAPE[0]).map((s) => s.name),
       filledCorners: shapes.filter((s) => s.ratio > TRUE_SHAPE[1]).map((s) => s.name),
     };
   }
 }
+
+const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Not crypto.randomUUID(): that needs a secure context, and browsers do not agree that http://localhost is one. */
 const newId = (): string => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;

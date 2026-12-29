@@ -361,5 +361,53 @@ describe("the table of the Try it tab", () => {
       await settled();
       expect([holds(last), holds(other)]).toEqual([[["Phone"]], [["Phone"]]]);
     });
+
+    it("takes a copy the table cannot take off the list again, and says why in the page that added it", async () => {
+      const second = openPage((snapshot) => (other = snapshot));
+      await Promise.all([play.follow(shown(1), print()), second.follow(shown(1), print())]);
+      play.addCopy(3);
+      play.addObject("book");
+      await settled();
+      // Left on the list, it would take up a place that nobody can see or free.
+      expect(contents.items.map((i) => i.kind)).toEqual(["model", "book"]);
+      expect([last.problem, other.problem]).toEqual(["The model is too thin to collide with anything.", null]);
+      second.addObject("mug");
+      expect((await settled()).problem).not.toBeNull(); // not this page's doing
+      play.addObject("phone");
+      expect((await settled()).problem).toBeNull();
+      expect(names(last)).toEqual(["Book", "Mug", "Phone", "v1"]);
+      expect(names(other)).toEqual(names(last));
+    });
+
+    it("keeps saying why a version is not on the table when things change in another page", async () => {
+      const second = openPage((snapshot) => (other = snapshot));
+      await Promise.all([play.follow(shown(1), print()), second.follow(shown(1), print())]);
+      await play.follow(shown(3), print());
+      second.addObject("mug");
+      expect((await settled()).problem).toBe("The model is too thin to collide with anything.");
+      expect(names(last)).toEqual(["Mug", "v1"]);
+      await play.follow(shown(1), print());
+      expect((await settled()).problem).toBeNull();
+    });
+
+    it("puts down everything else when the table refuses the first version", async () => {
+      play.addObject("mug");
+      await play.follow(shown(3), print());
+      expect(names(await settled())).toEqual(["Mug"]);
+      play.addObject("book");
+      play.addCopy(1);
+      expect(names(await settled())).toEqual(["Book", "Mug", "v1"]);
+      expect(last.problem).toBe("The model is too thin to collide with anything.");
+      await play.follow(shown(2), print());
+      expect(names(await settled())).toEqual(["Book", "Mug", "v1", "v2"]);
+      expect(last.problem).toBeNull();
+    });
+
+    it("does not look like a table that is still being set when the first version is refused", async () => {
+      await play.follow(shown(3), print());
+      play.startOver();
+      await play.setPrint(print(100));
+      expect(await settled()).toMatchObject({ things: [], ready: false, working: null, problem: "The model is too thin to collide with anything." });
+    });
   });
 });
