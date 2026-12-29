@@ -107,7 +107,8 @@
       {#if preview}
         <header>
           <h1>{preview.title}</h1>
-          <p>{size} mm{preview.objects.length > 0 ? ` · with ${preview.objects.join(", ")}` : ""}</p>
+          <p>{size} mm</p>
+          <p class="objects">{preview.objects.length > 0 ? `· with ${preview.objects.join(", ")}` : ""}</p>
           {#if host.canCallTools && meshes}
             <button
               onclick={() => host.callTool("open_viewer").catch((e) => console.error("Could not open the viewer", e))}
@@ -163,7 +164,8 @@
     border-bottom: var(--rule);
   }
   h1 { flex: 0 1 auto; font-size: 15px; font-weight: 650; }
-  header p { flex: 1 1 0; color: var(--ink-soft); font: 500 12px var(--font-mono); }
+  header p { flex: none; color: var(--ink-soft); font: 500 12px var(--font-mono); }
+  header .objects { flex: 1 1 0; }
   h1, header p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   button {
     flex: none;

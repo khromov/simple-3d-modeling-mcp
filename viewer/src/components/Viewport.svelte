@@ -75,7 +75,7 @@
       <div class="hints" id="view-help" aria-hidden={!helpOpen}>
         <ul class="mouse">
           <li><kbd>Drag</kbd> rotate</li>
-          <li>{#if clickToZoom}<kbd>Click</kbd> and {/if}<kbd>Scroll</kbd> zoom</li>
+          <li>{#if clickToZoom}<kbd>Click</kbd> and{" "}{/if}<kbd>Scroll</kbd> zoom</li>
           <li><kbd>Right-drag</kbd> or <kbd>Middle-drag</kbd> pan</li>
         </ul>
         <ul class="touch">
@@ -169,7 +169,15 @@
     .hints .mouse { display: none; }
     .hints .touch { display: flex; }
   }
+  /* One line is too long here, as in the view in the chat. */
+  @media (max-width: 620px) {
+    .help { max-width: 100%; }
+    .hints { transition: none; }
+    .open .hints ul { flex-wrap: wrap; gap: 6px 14px; padding: 6px 12px; line-height: 1.8; white-space: normal; }
+    kbd { white-space: nowrap; }
+  }
   .toggle {
+    flex: none;
     width: 28px;
     height: 28px;
     border: 0;
