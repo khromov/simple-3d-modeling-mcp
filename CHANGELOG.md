@@ -1,5 +1,53 @@
 # Changelog
 
+## [1.1.0](https://github.com/khromov/sketchpad-3d-model-mcp/compare/v1.0.1...v1.1.0) (2026-12-29)
+
+
+### Features
+
+* add library_docs, an offline lookup of BOSL2's modules ([44ff3fc](https://github.com/khromov/sketchpad-3d-model-mcp/commit/44ff3fcb5a61e609d45d73579787b8000c436b2c))
+* look up BOSL2 offline, and read the code of earlier versions ([0fa16df](https://github.com/khromov/sketchpad-3d-model-mcp/commit/0fa16dfaa296a1b5de46522c7ae31c195b14a909))
+* put several separate objects on the table with one show_with_model call ([f9a52bc](https://github.com/khromov/sketchpad-3d-model-mcp/commit/f9a52bc974a8ad7520ca1249a880df2fdc27fa12))
+* read the code of earlier versions with stress_setup ([97eef7b](https://github.com/khromov/sketchpad-3d-model-mcp/commit/97eef7be50d76f191fe2006585ffccdb487470f8))
+* say that a render is one rigid body on the table, and when it has several solids ([d872e6c](https://github.com/khromov/sketchpad-3d-model-mcp/commit/d872e6cb0970890a166ea5364e9ea6cb361d7809))
+* show models in 3D in the chat, in clients that support MCP Apps ([f0fd50a](https://github.com/khromov/sketchpad-3d-model-mcp/commit/f0fd50ac3df4168ce93f0a19feee365488943e87))
+* show models in 3D in the chat, in clients that support MCP Apps ([6d00283](https://github.com/khromov/sketchpad-3d-model-mcp/commit/6d00283cc537ead4a0021e384d0b81650fe93055))
+
+
+### Bug Fixes
+
+* do not give an old version the force test of a newer one once it was looked at ([81ae2e5](https://github.com/khromov/sketchpad-3d-model-mcp/commit/81ae2e5b8ed9c243d713e65023fda05d64addf24))
+* do not lose what is added to the table during a drag or while it is being set ([8d41c43](https://github.com/khromov/sketchpad-3d-model-mcp/commit/8d41c43842e2a5b65b47709e196994eb1d1daf14))
+* do not return the code of an earlier version when it is over 2 MiB ([d9a4f6c](https://github.com/khromov/sketchpad-3d-model-mcp/commit/d9a4f6cc4c95e374c91fa631b9fcd4a2bbd0b89d))
+* do not say that solids do not touch when OpenSCAD only did not join them ([a7dfc17](https://github.com/khromov/sketchpad-3d-model-mcp/commit/a7dfc1757c61e30192e98e1e6b9f00d748acdbd1))
+* find screw() when library_docs is asked for "M3 screw" ([bfa670f](https://github.com/khromov/sketchpad-3d-model-mcp/commit/bfa670f6d36968fa105711bb394c5b523241adfb))
+* give every tool an input schema that is valid JSON Schema 2020-12 ([386ddbf](https://github.com/khromov/sketchpad-3d-model-mcp/commit/386ddbf9df48c8a9b2281ba8cdb32dd10f045bbb))
+* go on saying why a version is not on the table when the table is cleared ([b6aae94](https://github.com/khromov/sketchpad-3d-model-mcp/commit/b6aae9453db3ce3b56aabe07cb324a4aba413eb7))
+* keep a copy of the AI's object that is made while its objects are replaced ([9892b2b](https://github.com/khromov/sketchpad-3d-model-mcp/commit/9892b2ba206b72eb1c33faa56e368124125008a0))
+* keep the size and the help readable in a narrow chat ([26090ab](https://github.com/khromov/sketchpad-3d-model-mcp/commit/26090ab435951de298976c1f8782400c5522d84f))
+* let a swipe over the model in the chat scroll the chat ([0264569](https://github.com/khromov/sketchpad-3d-model-mcp/commit/02645696fe8a91d65f1da14bb6056d0b4418c876))
+* link tools to the view in the chat only for clients that have it ([0f55be8](https://github.com/khromov/sketchpad-3d-model-mcp/commit/0f55be8e7a3292d8d5888680e372c989f050fb0d))
+* name the maintainer as the author of the npm package and the Claude Desktop extension ([757eb5b](https://github.com/khromov/sketchpad-3d-model-mcp/commit/757eb5bba9cce12e201ff22f3060091451044321))
+* name the maintainer as the author of the npm package and the extension ([c1c51a8](https://github.com/khromov/sketchpad-3d-model-mcp/commit/c1c51a85bcaa02d3973815ca296b9a08b05d916c))
+* name what show_with_model put beside the model as its list does ([2c18e2a](https://github.com/khromov/sketchpad-3d-model-mcp/commit/2c18e2af56f52ee32c0134bb45a578a00370f5dc))
+* read on where BOSL2's doc comments have a slash too many ([57bf148](https://github.com/khromov/sketchpad-3d-model-mcp/commit/57bf1481d569ee296614c9cf7f6d1f789b6de031))
+* refuse an OFF mesh whose counts or faces cannot be right ([6c02610](https://github.com/khromov/sketchpad-3d-model-mcp/commit/6c026105129c74e98833c439d58b6f4d010fa8c4))
+* reset a copy to its own place when the first one is gone from the table ([32853a3](https://github.com/khromov/sketchpad-3d-model-mcp/commit/32853a3f8452e9fd2e7baf1b8cfbcac339f411e6))
+* say which folder an earlier version's file was in ([ceede79](https://github.com/khromov/sketchpad-3d-model-mcp/commit/ceede79e8fac4b9e1240b9fc6b5e5a86c6465c07))
+* separate objects on the Try it table, valid tool schemas and adds that went missing ([e760d9c](https://github.com/khromov/sketchpad-3d-model-mcp/commit/e760d9c3c3e9b4cf011830679d6b7f31ee632464))
+* show objects with the version they were checked with ([f9ae016](https://github.com/khromov/sketchpad-3d-model-mcp/commit/f9ae0168fbc728780faabf2b7548b5659d8419c2))
+* test an object that the model holds where it is, also after it lay beside the model ([671d652](https://github.com/khromov/sketchpad-3d-model-mcp/commit/671d652551eb23e6efa77dceec1d177c6a63e034))
+* **viewer:** copy what is still on the table while another version loads or is refused ([cd98a9c](https://github.com/khromov/sketchpad-3d-model-mcp/commit/cd98a9c2788888d8258975d63a474afb47213c17))
+* **viewer:** keep copies from the history bare after a reload ([eb42a58](https://github.com/khromov/sketchpad-3d-model-mcp/commit/eb42a58f0015e3fc015325326f594c312948ec36))
+* **viewer:** keep the place of the AI's objects free when a page opens ([b02b36d](https://github.com/khromov/sketchpad-3d-model-mcp/commit/b02b36dc42ef773b8f5fe8ecb6bfcabf457ef5c9))
+* **viewer:** keep the same things on the Try it table in every browser ([8ecf372](https://github.com/khromov/sketchpad-3d-model-mcp/commit/8ecf3727565917ba2cc1cb50622283580b59a82f))
+* **viewer:** keep the same things on the Try it table in every browser ([677599d](https://github.com/khromov/sketchpad-3d-model-mcp/commit/677599d4a3c535798b14a1fdc61a0f777be4e766))
+* **viewer:** leave a model off the table when it is rendered again ([cded049](https://github.com/khromov/sketchpad-3d-model-mcp/commit/cded0490d40a71ceba5b78f8b2d9acef3b4a6984))
+* **viewer:** put the model back on the table with the objects shown around it ([39bd9b4](https://github.com/khromov/sketchpad-3d-model-mcp/commit/39bd9b456d94a2c6dc595ef335b944bd5cb50203))
+* **viewer:** take no copy of an object that the AI has just replaced ([fefe662](https://github.com/khromov/sketchpad-3d-model-mcp/commit/fefe6625d3275f780dd9e1f9e3ae495acc2f28f0))
+* **viewer:** take what the table refuses off the list, and go on saying why ([2c4ffcc](https://github.com/khromov/sketchpad-3d-model-mcp/commit/2c4ffcc683e5b9eaa16fb7463cfd90507dfb6529))
+* **viewer:** turn off the Add buttons when hidden copies fill the table ([1102d8f](https://github.com/khromov/sketchpad-3d-model-mcp/commit/1102d8fc12bd1e3832591b67d1bc5db8cc4dd6b3))
+
 ## [1.0.1](https://github.com/khromov/sketchpad-3d-model-mcp/compare/v1.0.0...v1.0.1) (2026-12-28)
 
 
