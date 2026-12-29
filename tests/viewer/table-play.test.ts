@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { Mesh } from "../../src/geometry/mesh.js";
 import { DEFAULT_PRINT } from "../../src/lab/materials.js";
 import type { MassProperties, PrintSettings } from "../../src/lab/types.js";
+import type { Pose } from "../../src/physics/world.js";
 import { changeTable, NEW_TABLE, withNewObjects, type TableContents } from "../../src/physics/table-contents.js";
 import { encodeViewerMesh } from "../../src/viewer/viewer-server.js";
 import { getMass, getObjectMass } from "../../viewer/src/lib/api.js";
@@ -18,14 +19,21 @@ import { TablePlay, type Print, type Shown, type Snapshot } from "../../viewer/s
 import { box } from "../helpers/meshes.js";
 import { solidMass } from "../physics/shapes.js";
 
-/** The page's frame loop, which the stage drives: run by hand here. Returns whether anything moved. */
-const stage = vi.hoisted(() => ({ frame: (_seconds: number): boolean => false, resets: 0 }));
+const stage = vi.hoisted(() => ({
+  /** The page's frame loop, which the stage drives: run by hand here. Returns whether anything moved. */
+  frame: (_seconds: number): boolean => false,
+  /** Where things were drawn last, in the page that was opened last. */
+  poses: new Map<number, Pose>(),
+  resets: 0,
+}));
 
 vi.mock("../../viewer/src/table/stage.js", () => ({
   TableStage: class {
     constructor(_table: unknown, frame: (seconds: number) => boolean) {
       stage.frame = frame;
+      this.poses = stage.poses = new Map();
     }
+    poses: Map<number, Pose>;
     canvas = { style: {}, addEventListener() {}, setPointerCapture() {}, ownerDocument: { addEventListener() {} } };
     view = [0, 1, 0];
     target = [0, 0];
@@ -33,7 +41,9 @@ vi.mock("../../viewer/src/table/stage.js", () => ({
     addModel() {}
     addObject() {}
     remove() {}
-    setPose() {}
+    setPose(id: number, pose: Pose) {
+      this.poses.set(id, pose);
+    }
     invalidate() {}
     setThread() {}
     setArrow() {}
@@ -420,6 +430,25 @@ describe("the table of the Try it tab", () => {
       play.addObject("mug");
       expect((await settled()).full).toBe(true); // the server takes no more, although only 15 things are here
       expect(last.things).toHaveLength(15);
+    });
+
+    it("leaves the AI's objects their place when other things are on the table before the page opens", async () => {
+      await play.follow(shown(1, coins, 1), print());
+      play.addObject("phone");
+      play.addCopy();
+      await settled();
+      const later = openPage((snapshot) => (other = snapshot));
+      await later.follow(shown(1, coins, 1), print());
+      await settled();
+      expect(names(other)).toEqual(["Coin", "Phone", "Pin", "v1", "v1"]);
+      // Before anything moves: what starts inside something else is pushed away by it. Corners as drawn, mm.
+      const corners: Record<string, [number, number, number, number]> = { Coin: [60, 0, 80, 20], Pin: [90, 0, 95, 5], Phone: [-36, -74, 36, 74], v1: [0, 0, 40, 40] };
+      const areas = other.things.map(({ id, name }) => {
+        const [x, y] = stage.poses.get(id)!.position, [left, front, right, back] = corners[name];
+        return { name, left: x + left, right: x + right, front: y + front, back: y + back };
+      });
+      const touching = areas.flatMap((a, i) => areas.slice(i + 1).filter((b) => a.left < b.right && b.left < a.right && a.front < b.back && b.front < a.back).map((b) => `${a.name} and ${b.name}`));
+      expect(touching).toEqual([]);
     });
   });
 });

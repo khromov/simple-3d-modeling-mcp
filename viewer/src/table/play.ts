@@ -387,7 +387,8 @@ export class TablePlay {
     this.#waiting = wanted.slice(MAX_THINGS).map((i) => this.#nameOf(i));
     for (const t of [...this.#things]) if (startOver || !fitting.some((i) => i.id === t.key)) this.#take(t);
 
-    // The model first: what lies beside it goes by where it is. A copy that takes long to load holds up nothing else.
+    // The model first, then the objects whose place goes by where it is: the others find free places around those.
+    // A copy that takes long to load holds up nothing else.
     const missing = fitting.filter((i) => !this.#things.some((t) => t.key === i.id));
     const problems: unknown[] = [];
     const put = async (item: TableItem) => {
@@ -401,8 +402,10 @@ export class TablePlay {
         this.#request({ type: "remove", id: item.id });
       }
     };
-    for (const item of missing.filter(isOnShow)) await put(item);
-    await Promise.all(missing.filter((i) => !isOnShow(i)).map(put));
+    const model = this.#things.some((t) => t.onShow) ? undefined : missing.find(isOnShow);
+    if (model) await put(model);
+    const besideModel = (i: TableItem) => i.kind === "object" && i.id === i.of;
+    await Promise.all([...missing.filter(besideModel), ...missing.filter((i) => i !== model && !besideModel(i))].map(put));
     if (this.#closed || turn !== this.#arrangeTurn) return;
     if (this.#recenter) {
       this.#recenter = false;
