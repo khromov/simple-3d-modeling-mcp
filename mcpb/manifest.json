@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "sketchpad-3d",
   "display_name": "Sketchpad 3D",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Create, preview and export 3D models through conversation. Zero setup — OpenSCAD runs bundled via WebAssembly, with BOSL2 and fonts included.",
   "long_description": "Write OpenSCAD models with your AI assistant and see them instantly: inline previews with dimensions, labelled multi-view grids, turntable animations, the 3D model right in the chat and a live 3D viewer in your browser. Export STL, 3MF (with colours), OBJ, OFF, SVG, DXF or CSG straight to a folder of your choice.",
   "author": {
