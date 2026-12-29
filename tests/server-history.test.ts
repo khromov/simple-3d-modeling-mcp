@@ -79,6 +79,9 @@ describe("reading earlier versions with stress_setup", () => {
     expect(text).toMatch(/^Model: First try \(v1\)/);
     expect(text).toContain("- v2 Second try (newest)\n- v1 First try (the one the user is looking at)\n");
     page.terminate();
+    // The page shows v1 with the last setup, which was made for v2.
+    expect(text).toContain("Held: left side (fixed)");
+    expect(textOf(await call("stress_setup", { version: 1 }))).toContain("No force test was set up for this version.");
   });
 
   it("names the versions there are when asked for another", async () => {
