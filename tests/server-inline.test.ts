@@ -89,6 +89,12 @@ describe("3D view in the chat (MCP Apps)", () => {
     const shown = await session.callTool("show_with_model", { objects: [{ name: "Pin", code: "cylinder(d=2, h=20);", position: [0, 0, 12] }], ...small });
     expect(previewOf(shown)).toMatchObject({ objects: ["Pin"] });
     expect(textOf(shown)).toContain("The user sees this model in the chat");
+    const together = await session.callTool("show_with_model", { code: "cube(11);", title: "Block", objects: [{ name: "Die", code: "cube(5);", count: 2 }], ...small });
+    expect(previewOf(together)).toMatchObject({ title: "Block", size: [11, 11, 11], objects: ["Die", "Die 2"] });
+    expect(textOf(together)).toMatch(/^Size: 11 × 11 × 11 mm[^]*Shown with Block[^]*The user sees this model in the chat/m);
+    const host = { callTool: (name: string, args?: Record<string, unknown>) => session.callTool(name, args) as Promise<object> };
+    expect((await loadMeshes(host, previewOf(together)!)).map((m) => m.triangles)).toEqual([12, 12, 12]);
+    expect(opened).toEqual([]);
     const failed = await session.callTool("render", { code: "cube(" });
     expect(failed.isError).toBe(true);
     expect(previewOf(failed)).toBeUndefined();
@@ -123,6 +129,9 @@ describe("3D view in the chat (MCP Apps)", () => {
     const r = await plain.callTool("render", { code: "cube(14);", ...small });
     expect(r._meta).toBeUndefined();
     expect(textOf(r)).toMatch(/Interactive viewer: http:\/\/localhost:\d+/);
+    const together = await plain.callTool("show_with_model", { code: "cube(15);", objects: [{ name: "Die", code: "cube(5);", count: 2 }], ...small });
+    expect(together._meta).toBeUndefined();
+    expect(textOf(together)).toMatch(/Interactive viewer: http:\/\/localhost:\d+/);
   });
 });
 

@@ -8,12 +8,15 @@ import { createHash } from "node:crypto";
 import type { Engine, EngineLog, Params, PreparedSource } from "./engine/types.js";
 import { stableParams } from "./engine/params.js";
 import { meshByteSize, type Mesh } from "./geometry/mesh.js";
+import { countSolids } from "./geometry/solids.js";
 import { computeStats, type MeshStats } from "./geometry/stats.js";
 
 export interface Model {
   key: string;
   mesh: Mesh;
   stats: MeshStats;
+  /** How many pieces it falls apart into; 1 for 2D designs. */
+  solids: number;
   is2D: boolean;
   log: EngineLog;
   /** OpenSCAD evaluation time of the original (uncached) run. */
@@ -65,7 +68,7 @@ export class ModelService {
   private async evaluate(key: string, src: PreparedSource, params?: Params): Promise<ModelOutcome> {
     const r = await this.engine.computeMesh(src, params);
     if (!r.ok || !r.mesh) return { ok: false, log: r.log, is2D: r.is2D };
-    const model: Model = { key, mesh: r.mesh, stats: computeStats(r.mesh), is2D: r.is2D, log: r.log, timeMs: r.timeMs };
+    const model: Model = { key, mesh: r.mesh, stats: computeStats(r.mesh), solids: r.is2D ? 1 : countSolids(r.mesh), is2D: r.is2D, log: r.log, timeMs: r.timeMs };
     this.store(key, model);
     return { ok: true, model, cached: false };
   }

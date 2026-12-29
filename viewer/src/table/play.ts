@@ -8,6 +8,7 @@ import RAPIER from "@dimforge/rapier3d-simd-compat";
 import type { MassProperties, PrintSettings, Vec3 } from "../../../src/lab/types.js";
 import { combineMass, combineShapes } from "../../../src/physics/combine.js";
 import type { CollisionShape } from "../../../src/physics/shape.js";
+import { findSpot, footprintAt, overlaps, type Footprint } from "../../../src/physics/spots.js";
 import { isOnShow, looseKey, MAX_THINGS, NEW_TABLE, type TableChange, type TableContents, type TableItem } from "../../../src/physics/table-contents.js";
 import {
   EVERYDAY_OBJECTS,
@@ -28,9 +29,9 @@ import { getMass, getObjectMass } from "../lib/api.js";
 import { decodeViewerMesh, type ViewerMesh } from "../lib/mesh.js";
 import { mergeViewerMeshes, type ShownObject } from "../lib/objects.js";
 import { dragTarget, type DragStart, type DragStyle } from "./drag.js";
+import { clickLostPresses } from "./presses.js";
 import { pushDirection } from "./pushing.js";
 import { ShapeBuilder } from "./shapes.js";
-import { findSpot, footprintAt, overlaps, type Footprint } from "./spots.js";
 import { TableStage } from "./stage.js";
 
 export type Tool = "grab" | "slide" | "push";
@@ -117,6 +118,8 @@ interface Thing {
   at: [number, number];
   rotation: Quat;
   fallen: boolean;
+  /** The AI gave it a place around the model: "Reset objects" puts it back there, and not at `home`. */
+  around: boolean;
 }
 
 interface VersionData {
@@ -126,6 +129,22 @@ interface VersionData {
   mesh: ViewerMesh;
   shape: CollisionShape;
   held: { name: string; mass: MassProperties }[];
+}
+
+/** What a loose object looks and weighs like. Copies of one thing share it. */
+interface LooseData {
+  data: VersionData;
+  mass: MassProperties;
+}
+
+/** An object shown with the model that is not held by it. */
+interface Loose {
+  /** Its looseKey(). Copies have one each. */
+  key: string;
+  name: string;
+  /** Any free place will do. Otherwise the AI gave it one around the model. */
+  anywhere: boolean;
+  what: LooseData;
 }
 
 /** What to show: a version with the objects around it. */
@@ -164,10 +183,11 @@ export class TablePlay {
   #print: Print | null = null;
   #printTurn = 0;
   #followTurn = 0;
+  /** The version that was to be shown last: on the table, on its way there, or refused. */
+  #following: number | null = null;
   /** The version on show; its data comes with what it holds. */
   #current: { version: number; title: string; revision: number; data: VersionData } | null = null;
-  /** Objects shown with the model that are not held by it. The key of their data is their looseKey(). */
-  #loose: { name: string; data: VersionData; mass: MassProperties }[] = [];
+  #loose: Loose[] = [];
   /** What is on the table in every page. This one catches up with arrange(). */
   #contents: TableContents = NEW_TABLE;
   #cleared: number | null = null;
@@ -259,6 +279,7 @@ export class TablePlay {
     }
     if (this.#closed) return;
     const turn = ++this.#followTurn;
+    this.#following = version;
     this.#problem = null;
     this.#refused = false;
     await this.#busy(async () => {
@@ -269,7 +290,7 @@ export class TablePlay {
       const [world, data, loose] = await Promise.all([
         this.#ready,
         this.#version(version, { mesh, held, key: `${version}/${revision}` }),
-        changed ? Promise.all(objects.filter((o) => !o.held).map((o, i) => this.#looseObject(o, looseKey(revision, i)))) : this.#loose,
+        changed ? this.#looseObjects(objects.filter((o) => !o.held), revision) : this.#loose,
         this.#mass(version),
       ]);
       const mass = await this.#massNow(version);
@@ -302,8 +323,13 @@ export class TablePlay {
       // Every time, not only when the objects changed: a new version that takes them over has copies of its own to weigh.
       let h = 0, l = 0;
       this.#printed = objects.flatMap((o, index) => {
-        const target = o.held ? data.held[h++] : loose[l++];
-        return o.printed ? [{ index, put: (m: MassProperties) => void (target.mass = m) }] : [];
+        const target = o.held ? data.held[h++] : loose[l++].what;
+        // The first of several copies stands for them all.
+        if (!o.printed || (!o.held && objects.findIndex((other) => other.entry === o.entry) !== index)) return [];
+        // What can go anywhere is moved aside for a larger version, but on the table it keeps the mesh it came with.
+        const mesh = "data" in target ? target.data.mesh : o.mesh;
+        const shift = [0, 1, 2].map((k) => mesh.positions[k] - o.mesh.positions[k]);
+        return [{ index, put: (m: MassProperties) => void (target.mass = { ...m, center: m.center.map((v, k) => v + shift[k]) as Vec3 }) }];
       });
       this.#loose = loose;
       this.#wake();
@@ -342,7 +368,7 @@ export class TablePlay {
       if (this.#closed || turn !== this.#printTurn) return;
       for (const { put, mass } of weighed) put(mass);
       for (const t of this.#things) {
-        const mass = t.kind === "object" ? this.#loose.find((o) => o.data === t.data)?.mass : t.version === undefined ? undefined : masses.get(t.version);
+        const mass = t.kind === "object" ? this.#loose.find((o) => o.what.data === t.data)?.what.mass : t.version === undefined ? undefined : masses.get(t.version);
         if (!mass) continue;
         const pose = world.pose(t.body), { linear, angular } = world.velocity(t.body);
         // Its own shape: a bare copy from the history is the same version as the one on show, without what that holds.
@@ -366,7 +392,7 @@ export class TablePlay {
   /** Everything that belongs on the table; what does not fit any more comes last. */
   #wanted(): TableItem[] {
     const { items, removed } = this.#contents;
-    const loose = this.#loose.map(({ data: { key } }): TableItem => ({ id: key, kind: "object", of: key }));
+    const loose = this.#loose.map(({ key }): TableItem => ({ id: key, kind: "object", of: key }));
     // Copies of a loose object belong to the versions that are shown with it. No version on show: the table refused the first.
     const shows = (i: TableItem) => (i.kind === "object" ? loose.some((l) => l.id === i.of) : this.#current !== null || !isOnShow(i));
     return [...items.filter(shows), ...loose.filter((l) => !removed.includes(l.id))];
@@ -387,7 +413,7 @@ export class TablePlay {
     this.#waiting = wanted.slice(MAX_THINGS).map((i) => this.#nameOf(i));
     for (const t of [...this.#things]) if (startOver || !fitting.some((i) => i.id === t.key)) this.#take(t);
 
-    // The model first, then the objects whose place goes by where it is: the others find free places around those.
+    // The model first, then the objects whose place goes by where it is: all others find free places around those.
     // A copy that takes long to load holds up nothing else.
     const missing = fitting.filter((i) => !this.#things.some((t) => t.key === i.id));
     const problems: unknown[] = [];
@@ -404,8 +430,8 @@ export class TablePlay {
     };
     const model = this.#things.some((t) => t.onShow) ? undefined : missing.find(isOnShow);
     if (model) await put(model);
-    const besideModel = (i: TableItem) => i.kind === "object" && i.id === i.of;
-    await Promise.all([...missing.filter(besideModel), ...missing.filter((i) => i !== model && !besideModel(i))].map(put));
+    const around = (i: TableItem) => i.kind === "object" && i.id === i.of && !this.#looseOf(i.of)?.anywhere;
+    await Promise.all([...missing.filter(around), ...missing.filter((i) => i !== model && !around(i))].map(put));
     if (this.#closed || turn !== this.#arrangeTurn) return;
     if (this.#recenter) {
       this.#recenter = false;
@@ -432,10 +458,11 @@ export class TablePlay {
       thing = this.#place({ ...base, kind: "model", version }, data, mass);
       this.#ratios.set(version, { name: `v${version}`, ratio: data.shape.volumeRatio });
     } else if (item.kind === "object") {
-      const loose = this.#loose.find((o) => o.data.key === item.of);
+      const loose = this.#looseOf(item.of);
       if (!loose) return;
-      thing = this.#place({ ...base, kind: "object" }, loose.data, loose.mass);
-      if (item.id === item.of) this.#putBesideModel(thing);
+      thing = this.#place({ ...base, kind: "object" }, loose.what.data, loose.what.mass);
+      thing.around = item.id === item.of && !loose.anywhere;
+      if (thing.around) this.#putAroundModel(thing);
     } else {
       thing = this.#place({ ...base, kind: item.kind });
     }
@@ -447,8 +474,12 @@ export class TablePlay {
 
   #nameOf(item: TableItem): string {
     if (item.kind === "model") return item.version === null ? (this.#current?.title ?? "The model") : this.#titleOf(item.version);
-    if (item.kind === "object") return this.#loose.find((o) => o.data.key === item.of)?.name ?? "Object";
+    if (item.kind === "object") return this.#looseOf(item.of)?.name ?? "Object";
     return EVERYDAY_OBJECTS[item.kind].name;
+  }
+
+  #looseOf(key: string): Loose | undefined {
+    return this.#loose.find((o) => o.key === key);
   }
 
   #add(item: TableItem): void {
@@ -465,7 +496,9 @@ export class TablePlay {
 
   /** Another copy of a version; the one on show by default. */
   addCopy(version?: number): void {
-    this.#add({ id: newId(), kind: "model", version: version === this.#current?.version ? null : (version ?? null) });
+    // While the next version is on its way, a copy of the one that is still on the table must not be swapped for it.
+    const onShow = version === undefined || (version === this.#following && !this.#refused);
+    this.#add({ id: newId(), kind: "model", version: onShow ? null : version });
   }
 
   addObject(kind: ObjectKind): void {
@@ -476,8 +509,10 @@ export class TablePlay {
     const t = this.#find(id);
     if (!t) return;
     if (t.kind === "model") this.#add({ id: newId(), kind: "model", version: t.onShow ? null : t.version! });
-    else if (t.kind === "object") this.#add({ id: newId(), kind: "object", of: t.data!.key });
-    else this.addObject(t.kind);
+    else if (t.kind === "object") {
+      const item = this.#contents.items.find((i) => i.id === t.key); // not listed: the AI's own
+      this.#add({ id: newId(), kind: "object", of: item?.kind === "object" ? item.of : t.key });
+    } else this.addObject(t.kind);
   }
 
   remove(id: number): void {
@@ -517,7 +552,7 @@ export class TablePlay {
     // Things that started on top of others go back on top: each one only minds those already in place.
     const placed: { area: Footprint; top: number }[] = [];
     for (const t of this.#things) {
-      if (this.#besideModel(t)) continue;
+      if (this.#aroundModel(t)) continue;
       const [width, depth] = this.#sizeOf(t, UPRIGHT);
       const area = footprintAt(t.home, [width, depth]);
       const base = Math.max(0, ...placed.filter((p) => overlaps(p.area, area)).map((p) => p.top));
@@ -525,7 +560,7 @@ export class TablePlay {
       t.fallen = false;
       placed.push({ area, top: world.bounds(t.body).max[2] });
     }
-    for (const t of this.#things) if (this.#besideModel(t)) this.#putBesideModel(t);
+    for (const t of this.#things) if (this.#aroundModel(t)) this.#putAroundModel(t);
     this.#wake();
   }
 
@@ -611,6 +646,7 @@ export class TablePlay {
   // -- Pointer ----------------------------------------------------------------
 
   #listen(canvas: HTMLCanvasElement): void {
+    clickLostPresses(canvas.ownerDocument, this.#listeners.signal);
     // Caught on its way down, before OrbitControls sees it on the canvas: that is in time to switch the camera off.
     const down = (e: PointerEvent) => {
       if (e.target !== canvas || e.button !== 0 || this.#hold?.pointer != null) return;
@@ -792,7 +828,7 @@ export class TablePlay {
       what.kind === "model" || what.kind === "object"
         ? world.addModel(data!.shape, combineMass([mass!, ...data!.held.map((h) => h.mass)]), { friction: this.#print!.friction })
         : world.addObject(what.kind);
-    const thing: Thing = { ...what, data, own: mass, id: this.#nextId++, body, home: [0, 0], at: [0, 0], rotation: UPRIGHT, fallen: false };
+    const thing: Thing = { ...what, data, own: mass, id: this.#nextId++, body, home: [0, 0], at: [0, 0], rotation: UPRIGHT, fallen: false, around: false };
     this.#things.push(thing);
     if (what.kind === "model" || what.kind === "object") this.stage.addModel(thing.id, data!.key, data!.mesh);
     else this.stage.addObject(thing.id, what.kind);
@@ -814,16 +850,28 @@ export class TablePlay {
     t.own = mass;
   }
 
-  async #looseObject({ name, mesh, mass }: ShownObject, key: string): Promise<{ name: string; data: VersionData; mass: MassProperties }> {
-    return { name, mass, data: { key, mesh, shape: await this.#shapes.build(mesh.positions), held: [] } };
+  /** The shape of several copies is worked out once: that can take seconds. */
+  #looseObjects(objects: ShownObject[], revision: number): Promise<Loose[]> {
+    const known = new Map<number, Promise<LooseData>>();
+    const load = async ({ entry, mesh, mass }: ShownObject): Promise<LooseData> => ({
+      mass,
+      data: { key: `loose ${revision}/${entry}`, mesh, shape: await this.#shapes.build(mesh.positions), held: [] },
+    });
+    return Promise.all(
+      objects.map(async (o, i) => {
+        const what = known.get(o.entry) ?? load(o);
+        known.set(o.entry, what);
+        return { key: looseKey(revision, i), name: o.name, anywhere: o.anywhere, what: await what };
+      }),
+    );
   }
 
-  /** The original of a loose object, as opposed to a copy the user made. */
-  #besideModel(t: Thing): boolean {
-    return t.kind === "object" && t.key === t.data?.key && this.#things.some((o) => o.onShow);
+  /** A loose object that the AI gave a place around the model, as opposed to its copies and to what can go anywhere. */
+  #aroundModel(t: Thing): boolean {
+    return t.around && this.#things.some((o) => o.onShow);
   }
 
-  #putBesideModel(t: Thing): void {
+  #putAroundModel(t: Thing): void {
     const model = this.#things.find((o) => o.onShow), world = this.#world!;
     if (!model) return;
     // Its mesh is in the model's coordinates, so the model's pose puts it in the right place.

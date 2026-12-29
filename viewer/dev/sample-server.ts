@@ -95,7 +95,7 @@ export async function startSampleServer(): Promise<{ url: string; stop(): Promis
     { code: PHONE_CASE },
   );
   const phone = placeMesh(merge(box([0, 0, 0], [71, 149, 7.7]), box([2.5, 2.5, 7.7], [68.5, 146.5, 8], [11, 13, 17])), [2.5, 2.5, 2], [0, 0, 0], "#3a4049");
-  viewer.setObjects(phoneCase, [{ name: "Phone", key: "phone", color: "#3a4049", mesh: phone, mass: objectMass(phone, DEFAULT_PRINT, 187), held: true }]);
+  viewer.setObjects(phoneCase, [{ name: "Phone", key: "phone", entry: 0, color: "#3a4049", mesh: phone, mass: objectMass(phone, DEFAULT_PRINT, 187), held: true, anywhere: false }]);
 
   return { url: url.replace("localhost", "127.0.0.1"), stop: () => viewer.stop() };
 }

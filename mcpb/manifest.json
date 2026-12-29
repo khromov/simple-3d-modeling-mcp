@@ -73,7 +73,7 @@
     },
     {
       "name": "show_with_model",
-      "description": "Show other objects with the model, such as a phone in its case, and check whether they fit"
+      "description": "Show other objects with the model, such as a phone in its case or separate things to try on the table, and check whether they fit"
     },
     {
       "name": "physics_test",

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { computeStats } from "../../src/geometry/stats.js";
 import type { PlacedObject } from "../../src/lab/objects.js";
-import type { TableChange, TableContents } from "../../src/physics/table-contents.js";
+import { looseKey, type TableChange, type TableContents } from "../../src/physics/table-contents.js";
 import { buildSlicerCommand, slicerFileFormat, ViewerServer } from "../../src/viewer/viewer-server.js";
 import { box, lShape } from "../helpers/meshes.js";
 
@@ -252,7 +252,7 @@ describe("ViewerServer", () => {
   describe("with several pages open", () => {
     const pin = (name: string): PlacedObject => {
       const mesh = box([0, 0, 0], [1, 1, 1]);
-      return { name, key: name, color: "#808080", mesh, mass: { mass: 0.001, center: [0, 0, 0], inertia: [0, 0, 0, 0, 0, 0] }, grams: 1, held: false };
+      return { name, key: name, color: "#808080", mesh, mass: { mass: 0.001, center: [0, 0, 0], inertia: [0, 0, 0, 0, 0, 0] }, grams: 1, held: false, entry: 0, anywhere: false };
     };
 
     /** A page's side of the WebSocket: what it was told last, and what it says. */
@@ -338,6 +338,46 @@ describe("ViewerServer", () => {
       await vi.waitFor(() => expect(ids(page)).toEqual(["model"]));
     });
 
+    it("does the same when the model comes with its objects, also when it is the same model again", async () => {
+      server = new ViewerServer();
+      await server.start();
+      push(server, "A");
+      server.setObjects(server.focused!, [pin("Pin")]);
+      const page = await openPage(server);
+      const show = (title: string, object: PlacedObject) => {
+        const mesh = lShape();
+        return server!.pushModel({ mesh, stats: computeStats(mesh), title, key: title, objects: [object] });
+      };
+      for (const title of ["B", "B"]) {
+        page.change({ type: "add", item: { id: "copy", kind: "object", of: looseKey(server.focused!.objectsRevision, 0) } });
+        page.change({ type: "remove", id: "model" });
+        await vi.waitFor(() => expect(ids(page)).toEqual(["copy"]));
+        const { version } = show(title, pin("Peg"));
+        // The copy goes with the objects it was made of.
+        await vi.waitFor(() => expect([ids(page), page.version]).toEqual([["model"], version]));
+        expect((await openPage(server)).table).toEqual(page.table);
+      }
+      expect(server.state.versions.map((v) => v.title)).toEqual(["A", "B"]);
+    });
+
+    it("takes no copy of an object that the AI has just replaced, but one of an older version that a page shows", async () => {
+      server = new ViewerServer();
+      await server.start();
+      push(server, "A");
+      server.setObjects(server.focused!, [{ ...pin("Phone"), held: true }, pin("Pin"), pin("Peg")]);
+      const page = await openPage(server), old = server.focused!.objectsRevision;
+      const mesh = lShape();
+      server.pushModel({ mesh, stats: computeStats(mesh), title: "B", key: "B", objects: [pin("Nut")] });
+      // Sent before the page heard of it. On the list it would take up a place with nothing to see.
+      page.change({ type: "add", item: { id: "late", kind: "object", of: looseKey(old, 1) } });
+      page.change({ type: "add", item: { id: "mug", kind: "mug" } });
+      await vi.waitFor(() => expect(ids(page)).toEqual(["model", "mug"]));
+      page.send({ type: "request-model", version: 1 });
+      page.change({ type: "add", item: { id: "none", kind: "object", of: looseKey(old, 2) } }); // the phone is held
+      page.change({ type: "add", item: { id: "peg", kind: "object", of: looseKey(old, 1) } });
+      await vi.waitFor(() => expect(ids(page)).toEqual(["model", "mug", "peg"]));
+    });
+
     it("leaves the model off the table when the version on show is rendered again, also after it was picked", async () => {
       server = new ViewerServer();
       await server.start();
@@ -356,6 +396,18 @@ describe("ViewerServer", () => {
       await vi.waitFor(() => expect(ids(page)).toEqual([]));
       push(server, "B");
       expect(server.table.items.map((i) => i.id)).toEqual(["model"]);
+    });
+
+    it("takes a copy of an object that is still on the table after another version was picked", async () => {
+      server = new ViewerServer();
+      await server.start();
+      push(server, "Thin");
+      push(server, "A");
+      server.setObjects(server.focused!, [pin("Pin")]);
+      const page = await openPage(server), of = looseKey(server.focused!.objectsRevision, 0);
+      page.send({ type: "request-model", version: 1 }); // still loading, or refused by the table: the pin is still there
+      page.change({ type: "add", item: { id: "copy", kind: "object", of } });
+      await vi.waitFor(() => expect(ids(page)).toEqual(["model", "copy"]));
     });
 
     it("opens on the version the AI put objects around, until there is a new one or another one is picked", async () => {

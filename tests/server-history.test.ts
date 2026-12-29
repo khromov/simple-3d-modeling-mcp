@@ -118,6 +118,17 @@ describe("reading earlier versions with stress_setup", () => {
     expect(textOf(r)).toContain(`Rendered from the file ${file}, which may have changed since.\n\nIts code is too large to return (2240009 bytes).`);
   });
 
+  it("knows the file of a model that came with its objects", async () => {
+    const file = join(outDir, "tray.scad");
+    writeFileSync(file, "cube([w, 30, 4]);");
+    await call("show_with_model", { file, params: { w: 50 }, objects: [{ name: "Die", code: "cube(8);", count: 2 }], width: 64, height: 64 });
+    const [about, code] = textsOf(await call("stress_setup", { version: 5 }));
+    expect(code).toBe("cube([w, 30, 4]);");
+    expect(about).toContain(`Rendered from the file ${file}, which may have changed since.`);
+    expect(about).toContain("Rendered with these `params`: w=50");
+    expect(await (await fetch(`${app.viewer.url}/source/5`)).json()).toMatchObject({ file: "tray.scad" });
+  });
+
   it("still takes a call without any arguments", async () => {
     const r = await session.callTool("stress_setup", undefined as never);
     expect(r?.isError).toBeFalsy();

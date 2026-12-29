@@ -10,14 +10,17 @@ import type { Mesh } from "../../src/geometry/mesh.js";
 import { DEFAULT_PRINT } from "../../src/lab/materials.js";
 import type { MassProperties, PrintSettings } from "../../src/lab/types.js";
 import type { Pose } from "../../src/physics/world.js";
-import { changeTable, NEW_TABLE, withNewObjects, type TableContents } from "../../src/physics/table-contents.js";
+import { changeTable, MAX_THINGS, NEW_TABLE, withNewObjects, type TableContents } from "../../src/physics/table-contents.js";
 import { encodeViewerMesh } from "../../src/viewer/viewer-server.js";
 import { getMass, getObjectMass } from "../../viewer/src/lib/api.js";
 import { decodeViewerMesh, type ViewerMesh } from "../../viewer/src/lib/mesh.js";
 import type { ShownObject } from "../../viewer/src/lib/objects.js";
 import { TablePlay, type Print, type Shown, type Snapshot } from "../../viewer/src/table/play.js";
+import type { Hit } from "../../viewer/src/table/stage.js";
 import { box } from "../helpers/meshes.js";
 import { solidMass } from "../physics/shapes.js";
+
+type Listener = (e: object) => void;
 
 const stage = vi.hoisted(() => ({
   /** The page's frame loop, which the stage drives: run by hand here. Returns whether anything moved. */
@@ -25,7 +28,18 @@ const stage = vi.hoisted(() => ({
   /** Where things were drawn last, in the page that was opened last. */
   poses: new Map<number, Pose>(),
   resets: 0,
+  /** What the pointer is on. */
+  hit: null as Hit | null,
+  /** Those of the page that was opened last. The map also stands in for its canvas, as the target of events. */
+  listeners: new Map<string, Listener[]>(),
 }));
+
+/** What happens on the canvas. x and y are mm in the world: the camera looks along +Y and has no perspective. */
+function pointer(type: string, x: number, y: number, pointerId = 1): void {
+  for (const listener of stage.listeners.get(type) ?? []) {
+    listener({ target: stage.listeners, button: 0, buttons: 1, pointerType: "mouse", shiftKey: false, pointerId, clientX: x, clientY: y });
+  }
+}
 
 vi.mock("../../viewer/src/table/stage.js", () => ({
   TableStage: class {
@@ -34,13 +48,20 @@ vi.mock("../../viewer/src/table/stage.js", () => ({
       this.poses = stage.poses = new Map();
     }
     poses: Map<number, Pose>;
-    canvas = { style: {}, addEventListener() {}, setPointerCapture() {}, ownerDocument: { addEventListener() {} } };
+    canvas = (() => {
+      const listeners = (stage.listeners = new Map<string, Listener[]>());
+      stage.hit = null;
+      const addEventListener = (type: string, listener: Listener) => void listeners.set(type, [...(listeners.get(type) ?? []), listener]);
+      return Object.assign(listeners, { style: {}, addEventListener, setPointerCapture() {}, ownerDocument: { addEventListener, elementFromPoint: () => null } });
+    })();
     view = [0, 1, 0];
     target = [0, 0];
     orbiting = true;
     addModel() {}
     addObject() {}
-    remove() {}
+    remove(id: number) {
+      this.poses.delete(id);
+    }
     setPose(id: number, pose: Pose) {
       this.poses.set(id, pose);
     }
@@ -54,7 +75,10 @@ vi.mock("../../viewer/src/table/stage.js", () => ({
     }
     dispose() {}
     pick() {
-      return null;
+      return stage.hit;
+    }
+    ray(x: number, y: number) {
+      return { origin: [x, -1000, y], direction: [0, 1, 0] };
     }
     project() {
       return { x: 0, y: 0 };
@@ -104,7 +128,13 @@ const meshes: Record<number, Mesh> = { 1: tray, 2: wider, 3: wire };
 /** An object the AI shows with the model. Without `weight` it is printed like the model. */
 function object(name: string, mesh: Mesh, held: boolean, weight?: number): ShownObject {
   const mass = weight === undefined ? printed(mesh, DEFAULT_PRINT) : { ...solidMass(mesh), mass: weight };
-  return { name, color: "#4a6fa5", held, printed: weight === undefined, mass, mesh: viewerMesh(mesh) };
+  return { name, color: "#4a6fa5", entry: entries++, held, anywhere: false, printed: weight === undefined, mass, mesh: viewerMesh(mesh) };
+}
+let entries = 0;
+/** Several of a thing that can go anywhere, as the server sends them: side by side, starting 60 mm to the right. */
+function copies(name: string, count: number, weight?: number): ShownObject[] {
+  const all = Array.from({ length: count }, (_, i) => object(i === 0 ? name : `${name} ${i + 1}`, box([60 + i * 30, 0, 0], [70 + i * 30, 10, 20]), false, weight));
+  return all.map((o) => ({ ...o, entry: all[0].entry, anywhere: true }));
 }
 const shown = (version: number, objects: ShownObject[] = [], revision = 0): Shown => ({ version, title: `v${version}`, mesh: viewerMesh(meshes[version]), objects, revision });
 
@@ -219,6 +249,191 @@ describe("the table of the Try it tab", () => {
     expect((await things()).map((t) => t.version)).toEqual([2, 2]);
   });
 
+  /** Until everything lies still. */
+  const rest = () => {
+    for (let i = 0; i < 900 && stage.frame(1 / 60); i++);
+  };
+  const height = (id: number) => stage.poses.get(id)!.position[2];
+
+  it("puts a box, its lid and three items down so that each can be picked up by itself", async () => {
+    const lid = object("Lid", box([0, 0, 10.5], [40, 40, 14]), false);
+    await play.follow(shown(1, [lid, ...copies("Item", 3, 0.02)], 1), print());
+    expect((await settled()).problem).toBeNull();
+    expect(last.things.map((t) => t.name)).toEqual(["v1", "Lid", "Item", "Item 2", "Item 3"]);
+    expect(last.things.every((t) => t.holds.length === 0)).toBe(true);
+    rest();
+    for (const { id, name } of last.things.filter((t) => t.kind === "object")) {
+      const before = new Map([...stage.poses].map(([key, pose]) => [key, pose.position]));
+      // Poses move a mesh from where it was drawn; the copies all have the first one's.
+      const middle = name === "Lid" ? [20, 20, 12] : [65, 5, 10];
+      const [x, y, z] = before.get(id)!.map((v, k) => v + middle[k]) as [number, number, number];
+      stage.hit = { id, point: [x, y, z], normal: [0, -1, 0] };
+      pointer("pointerdown", x, z);
+      expect((await settled()).holding).toBe(true);
+      pointer("pointermove", x, z + 60);
+      for (let i = 0; i < 60; i++) stage.frame(1 / 60);
+      expect(height(id) - before.get(id)![2], name).toBeGreaterThan(50);
+      for (const [other, at] of before) if (other !== id) expect(Math.abs(height(other) - at[2]), `${name} and thing ${other}`).toBeLessThan(0.5);
+      pointer("pointermove", x, z);
+      for (let i = 0; i < 60; i++) stage.frame(1 / 60);
+      pointer("pointerup", x, z);
+      rest();
+    }
+    expect((await settled()).things.some((t) => t.fallen)).toBe(false);
+  });
+
+  it("finds free places for things that can go anywhere, and works out the shape of copies once", async () => {
+    await play.follow(shown(1), print());
+    play.addObject("mug");
+    await settled();
+    const before = shapes.built;
+    // The coin lies where the AI put it; the items must keep out of its way, and out of the way of the user's mug.
+    await play.follow(shown(1, [...copies("Item", 5), object("Coin", box([-60, 0, 0], [-40, 20, 3]), false, 0.007)], 1), print());
+    expect(shapes.built).toBe(before + 3); // the box, the item and the coin
+    const things = (await settled()).things.filter((t) => t.kind === "object");
+    expect(things).toHaveLength(6);
+    // Nothing is pushed around by something it was put into, and nothing starts on top of another. (Falling the last 3 mm moves things by 1 to 2 mm.)
+    const start = new Map(stage.poses);
+    rest();
+    for (const { id, name } of things) {
+      const [a, b] = [start.get(id)!.position, stage.poses.get(id)!.position];
+      expect(Math.hypot(a[0] - b[0], a[1] - b[1]), name).toBeLessThan(3);
+      expect(Math.abs(b[2]), name).toBeLessThan(1);
+    }
+    // Reset puts each back on its own place.
+    play.drop(things[1].id);
+    play.resetObjects();
+    rest();
+    for (const { id, name } of things) expect(Math.hypot(...[0, 1].map((k) => start.get(id)!.position[k] - stage.poses.get(id)!.position[k])), name).toBeLessThan(3);
+  });
+
+  it("keeps the balance of copies when the print settings change after they made room for a larger version", async () => {
+    const items = copies("Item", 2);
+    const itemMeshes = [box([60, 0, 0], [70, 10, 20]), box([90, 0, 0], [100, 10, 20])];
+    await play.follow(shown(1, items, 1), print());
+    // The server moves them aside for the next version; on the table they stay where they are.
+    const moved = items.map((o, i) => ({ ...o, mesh: viewerMesh(box([160 + i * 30, 0, 0], [170 + i * 30, 10, 20])) }));
+    await play.follow(shown(2, moved, 1), print());
+    vi.mocked(getObjectMass).mockImplementation(async (_version, index, settings) => printed(box([160 + index * 30, 0, 0], [170 + index * 30, 10, 20]), settings));
+    await play.setPrint(print(100));
+    const solid = grams(printed(itemMeshes[0], print(100).settings).mass);
+    expect((await things()).slice(1).map((t) => t.grams)).toEqual([solid, solid]);
+    // Asked for once: the copies weigh the same.
+    expect(vi.mocked(getObjectMass).mock.calls.filter(([, , settings]) => settings.infill === 100).map(([version, index]) => [version, index])).toEqual([[2, 0]]);
+    // With its weight 100 mm off to one side an item would tip over at once.
+    rest();
+    for (const { id } of last.things.filter((t) => t.kind === "object")) expect(Math.abs(stage.poses.get(id)!.rotation[3])).toBeGreaterThan(0.999);
+  });
+
+  /** Takes hold of the only model on the table (40 × 40 × 10 mm, drawn from 0) and lifts it by 60 mm. */
+  const lift = () => {
+    const { id } = last.things[0], [x, y, z] = stage.poses.get(id)!.position.map((v, k) => v + [20, 0, 5][k]) as [number, number, number];
+    stage.hit = { id, point: [x, y, z], normal: [0, -1, 0] };
+    pointer("pointerdown", x, z);
+    pointer("pointermove", x, z + 60);
+    for (let i = 0; i < 60; i++) stage.frame(1 / 60);
+    return id;
+  };
+
+  it("adds things while another one is held, which stays in the hand", async () => {
+    await play.follow(shown(1), print());
+    await settled();
+    rest();
+    const id = lift();
+    const held = height(id);
+    play.addCopy(1);
+    play.addObject("phone");
+    for (let i = 0; i < 30; i++) {
+      stage.frame(1 / 60);
+      await Promise.resolve();
+    }
+    expect((await settled()).things.map((t) => t.name).sort()).toEqual(["Phone", "v1", "v1"]);
+    expect(last).toMatchObject({ holding: true, problem: null });
+    for (let i = 0; i < 30; i++) stage.frame(1 / 60);
+    expect(Math.abs(height(id) - held)).toBeLessThan(5);
+    pointer("pointerup", 0, 0);
+    expect((await settled()).holding).toBe(false);
+  });
+
+  it("keeps what is added before the model is on the table", async () => {
+    play.addCopy(1);
+    play.addObject("mug");
+    expect((await settled()).problem).toBeNull();
+    await play.follow(shown(1), print());
+    expect((await things()).map((t) => t.name).sort()).toEqual(["Mug", "v1", "v1"]);
+    expect(last).toMatchObject({ working: null, problem: null });
+  });
+
+  it("adds the version that was picked while the next one is on its way to the table", async () => {
+    await play.follow(shown(1), print());
+    const next = play.follow(shown(2), print());
+    play.addCopy(1);
+    await next;
+    // Not another v2, which copies of v1 are swapped for when it arrives.
+    expect((await things()).map((t) => t.version)).toEqual([2, 1]);
+  });
+
+  it("copies what is on the table by then when the next version is on its way", async () => {
+    await play.follow(shown(1), print());
+    const { id } = (await settled()).things[0];
+    const next = play.follow(shown(2), print());
+    play.duplicate(id);
+    await next;
+    expect((await things()).map((t) => [t.name, t.version])).toEqual([["v2", 2], ["v2", 2]]);
+  });
+
+  it("leaves one copy when the table is cleared while the next version is on its way", async () => {
+    await play.follow(shown(1), print());
+    play.addCopy();
+    const next = play.follow(shown(2), print());
+    play.startOver();
+    await next;
+    expect((await things()).map((t) => t.version)).toEqual([2]);
+  });
+
+  it("says why the next version is not there when the table is cleared while it is on its way", async () => {
+    await play.follow(shown(1), print());
+    const next = play.follow(shown(3), print());
+    play.startOver();
+    await next;
+    expect((await settled()).things.map((t) => t.version)).toEqual([1]);
+    expect(last.problem).toBe("The model is too thin to collide with anything.");
+    // Back to the version that is on the table: now it no longer matters.
+    await play.follow(shown(1), print());
+    expect((await settled()).problem).toBeNull();
+  });
+
+  it("goes on saying why the only version is not there when the table is cleared", async () => {
+    await play.follow(shown(3), print());
+    play.startOver();
+    expect(await settled()).toMatchObject({ things: [], problem: "The model is too thin to collide with anything." });
+  });
+
+  it("resets a copy to its own place when the one the AI placed around the model is gone", async () => {
+    const dice = copies("Die", 3, 0.02).map((o, i) => ({ ...o, anywhere: i > 0 }));
+    await play.follow(shown(1, dice, 1), print());
+    rest();
+    const [first, second] = (await settled()).things.filter((t) => t.kind === "object");
+    const [x, y] = stage.poses.get(second.id)!.position;
+    play.remove(first.id);
+    expect((await settled()).things).toHaveLength(3);
+    play.resetObjects();
+    rest();
+    expect(second.name).toBe("Die 2");
+    expect(Math.hypot(stage.poses.get(second.id)!.position[0] - x, stage.poses.get(second.id)!.position[1] - y)).toBeLessThan(3);
+  });
+
+  it("says why something could not be added", async () => {
+    await play.follow(shown(1), print());
+    vi.stubGlobal("fetch", async () => ({ ok: false, status: 404 }));
+    play.addCopy(2);
+    expect((await settled()).problem).toBe("Version 2 is no longer on the server.");
+    for (let i = 0; i < MAX_THINGS; i++) play.addObject("phone");
+    // The page turns off its buttons then.
+    expect((await settled()).full).toBe(true);
+    expect(last.things).toHaveLength(MAX_THINGS);
+  });
+
   it("lets the loose objects drop when one of them could not be placed", async () => {
     await play.follow(shown(1), print());
     for (let i = 0; i < 600 && stage.frame(1 / 60); i++);
@@ -291,6 +506,47 @@ describe("the table of the Try it tab", () => {
       await settled();
       expect(names(last)).toEqual(["Coin", "Pin", "v2"]);
       expect(names(other)).toEqual(names(last));
+    });
+
+    it("tells several of a kind apart, though they share their shape", async () => {
+      const second = openPage((snapshot) => (other = snapshot));
+      const dice = copies("Die", 3, 0.02).map((o, i) => ({ ...o, anywhere: i > 0 }));
+      await Promise.all([play.follow(shown(1, dice, 1), print()), second.follow(shown(1, dice, 1), print())]);
+      await settled();
+      expect(names(last)).toEqual(["Die", "Die 2", "Die 3", "v1"]);
+      expect(names(other)).toEqual(names(last));
+      const id = (s: Snapshot, name: string) => s.things.find((t) => t.name === name)!.id;
+      play.duplicate(id(last, "Die 3"));
+      await settled();
+      play.duplicate(last.selected!); // the copy is one of Die 3 too
+      second.remove(id(other, "Die 2"));
+      await settled();
+      expect(names(last)).toEqual(["Die", "Die 3", "Die 3", "Die 3", "v1"]);
+      expect(names(other)).toEqual(names(last));
+      const later = openPage((snapshot) => (other = snapshot));
+      await later.follow(shown(1, dice, 1), print());
+      await settled();
+      expect(names(other)).toEqual(names(last));
+    });
+
+    it("keeps what can go anywhere clear of everything when a page opens on a table with things on it", async () => {
+      const dice = [object("Coin", box([60, 0, 0], [80, 20, 3]), false, 0.007), ...copies("Die", 4, 0.02)];
+      await play.follow(shown(1, dice, 1), print());
+      play.addObject("phone");
+      play.addObject("book");
+      play.addCopy(2);
+      await settled();
+      const later = openPage((snapshot) => (other = snapshot));
+      await later.follow(shown(1, dice, 1), print());
+      await settled();
+      expect(names(other)).toEqual(["Book", "Coin", "Die", "Die 2", "Die 3", "Die 4", "Phone", "v1", "v2"]);
+      // What starts inside something else is pushed away by it. (Falling the last 3 mm moves things by 1 to 2 mm.)
+      const start = new Map(stage.poses);
+      rest();
+      for (const { id, name } of other.things) {
+        const [a, b] = [start.get(id)!.position, stage.poses.get(id)!.position];
+        expect(Math.hypot(a[0] - b[0], a[1] - b[1]), name).toBeLessThan(3);
+      }
     });
 
     it("swaps every copy of the version on show for the next one, and no copy of another version", async () => {

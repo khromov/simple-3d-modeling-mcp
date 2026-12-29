@@ -29,11 +29,10 @@
   const newestFirst = $derived(history.slice().reverse());
   let picked = $state<number | null>(null);
   /** The version in the list: the one picked here while it exists, else the one on show. */
-  const version = $derived(newestFirst.some((h) => h.version === picked) ? picked : current);
+  const version = $derived(picked !== null && history.some((h) => h.version === picked) ? picked : current);
 
   function add() {
-    const entry = history.find((h) => h.version === version);
-    if (entry) onversion(entry.version);
+    onversion(version);
   }
 </script>
 

@@ -10,7 +10,7 @@ import { loadMeshes } from "../../viewer/src/inline/load.js";
 import { box, lShape } from "../helpers/meshes.js";
 
 const version = (mesh: Mesh, state = new ViewerState()) => state.addVersion({ mesh, stats: computeStats(mesh), title: "Part" }).entry;
-const object = (name: string, mesh: Mesh): PlacedObject => ({ name, mesh, key: name, color: "#303338", mass: { mass: 1, center: [0, 0, 0], inertia: [1, 1, 1] } as unknown as PlacedObject["mass"], held: true });
+const object = (name: string, mesh: Mesh): PlacedObject => ({ name, mesh, key: name, color: "#303338", mass: { mass: 1, center: [0, 0, 0], inertia: [1, 1, 1] } as unknown as PlacedObject["mass"], held: true, entry: 0, anywhere: false });
 
 /** The view's connection to a store, as if a client passed the tool calls on. */
 function connectedTo(store: PreviewStore) {

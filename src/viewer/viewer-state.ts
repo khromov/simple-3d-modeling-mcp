@@ -1,6 +1,6 @@
 import type { Mesh } from "../geometry/mesh.js";
 import type { MeshStats } from "../geometry/stats.js";
-import type { PlacedObject } from "../lab/objects.js";
+import { layOut, type PlacedObject } from "../lab/objects.js";
 
 /** The OpenSCAD source a version was rendered from, shown read-only in the viewer. */
 export interface ModelSource {
@@ -43,6 +43,8 @@ export interface AddVersionInput {
   is2D?: boolean;
   key?: string;
   source?: ModelSource;
+  /** Shown with it from the start, instead of what was shown with the version before. */
+  objects?: PlacedObject[];
   path?: string;
 }
 
@@ -70,8 +72,9 @@ export class ViewerState {
   addVersion(input: AddVersionInput): { entry: ModelVersion; added: boolean } {
     const latest = this.latest;
     if (latest && input.key && latest.key === input.key) {
+      if (input.objects) this.setObjects(latest, input.objects);
       // Objects can have been added while the user looked at an older version.
-      if (latest.objectsRevision !== this._objectsRevision && !latest.is2D) this.takeObjects(latest);
+      else if (latest.objectsRevision !== this._objectsRevision && !latest.is2D) this.takeObjects(latest);
       if (input.title && input.title !== latest.title) latest.title = input.title;
       return { entry: latest, added: false };
     }
@@ -88,15 +91,16 @@ export class ViewerState {
       objects: [],
       objectsRevision: this._objectsRevision,
     };
-    if (!entry.is2D) this.takeObjects(entry);
+    if (input.objects) this.setObjects(entry, input.objects);
+    else if (!entry.is2D) this.takeObjects(entry);
     this._versions.push(entry);
     while (this._versions.length > this._maxVersions) this._versions.shift();
     return { entry, added: true };
   }
 
-  /** Shows the current objects with a version. The fit has to be checked again for each one. */
+  /** Shows the current objects with a version. The fit has to be checked again for each one, and it may take the room of some. */
   private takeObjects(entry: ModelVersion): void {
-    entry.objects = this._objects.map((o) => ({ ...o, overlap: undefined }));
+    entry.objects = layOut(entry.mesh, this._objects).map((o) => ({ ...o, overlap: undefined }));
     entry.objectsRevision = this._objectsRevision;
   }
 

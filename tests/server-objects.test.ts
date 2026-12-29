@@ -1,11 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InMemoryTransport, type Session } from "@tmcp/transport-in-memory";
 import type { CallToolResult } from "tmcp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { WebSocket } from "ws";
 import { WasmEngine } from "../src/engine/wasm-engine.js";
-import { DEFAULT_FACE_COLOR } from "../src/geometry/mesh.js";
+import { DEFAULT_FACE_COLOR, type Mesh } from "../src/geometry/mesh.js";
+import { computeStats } from "../src/geometry/stats.js";
 import { placeMesh } from "../src/lab/objects.js";
 import { PhysicsService } from "../src/physics/physics-service.js";
 import { decodePng } from "../src/rendering/png.js";
@@ -189,6 +191,167 @@ describe("show_with_model", () => {
     const near = await call("show_with_model", { objects: [{ name: "Near", code: "cube(5);", position: [-10_000, 0, 10_000] }], width: 64, height: 64 });
     expect(near.isError).toBeFalsy();
     await call("show_with_model", { objects: [] });
+  });
+
+  const BOX = "difference() { cube([100, 70, 40]); translate([3, 3, 3]) cube([94, 64, 40]); }";
+  const LID = { name: "Lid", code: "cube([100, 70, 3]);", position: [0, 0, 40.2], moves_with_model: false };
+  /** Whether two objects' bounding boxes are apart, seen from above. */
+  const apart = (a: { mesh: Mesh }, b: { mesh: Mesh }) => {
+    const [p, q] = [computeStats(a.mesh), computeStats(b.mesh)];
+    return [0, 1].some((k) => p.max[k] <= q.min[k] || q.max[k] <= p.min[k]);
+  };
+
+  it("puts a box, a lid and three custom items on the table in one call", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "s3d-parts-"));
+    const file = join(dir, "peg.scad");
+    writeFileSync(file, "h = 10; cylinder(d = 12, h = h, $fn = 24);");
+    const before = app.viewer.state.latest!.version;
+    try {
+      const r = await call("show_with_model", {
+        code: BOX, title: "Box", width: 64, height: 64,
+        objects: [LID, { name: "Battery", code: "cylinder(d = 14, h = 50, $fn = 24);", count: 2, weight_g: 23 }, { name: "Peg", file, params: { h: 30 }, count: 1 }],
+      });
+      expect(r.isError).toBeFalsy();
+      expect(textOf(r)).toContain("Size: 100 × 70 × 40 mm");
+      expect(textOf(r)).toContain(`Shown with Box (v${before + 1}):`);
+      expect(textOf(r)).toMatch(/^- Lid: .* Z 40.2 … 43.2 · .* · loose · fits/m);
+      expect(textOf(r)).toMatch(/^- Battery 2: .* Z 0 … 50 · 23 g · loose · on a free place beside the model$/m);
+      expect(textOf(r)).toMatch(/^- Peg: .* Z 0 … 30 · /m);
+      expect(textOf(r)).toContain("something is in the way where they were drawn: Battery, Peg.");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const latest = app.viewer.state.latest!;
+    expect(latest.version).toBe(before + 1); // one version, not one per object
+    expect(latest.objects.map((o) => [o.name, o.held, o.anywhere, o.entry])).toEqual([["Lid", false, false, 0], ["Battery", false, true, 1], ["Battery 2", false, true, 1], ["Peg", false, true, 2]]);
+    const [, ...items] = latest.objects;
+    for (const [i, item] of items.entries()) {
+      expect(apart(item, latest)).toBe(true);
+      for (const other of items.slice(i + 1)) expect(apart(item, other)).toBe(true);
+    }
+    // The balance moves along with the shape.
+    for (const { mesh, mass } of items) expect(mass.center[0]).toBeCloseTo(computeStats(mesh).center[0], 1);
+  });
+
+  it("makes room again when a new version of the model is larger", async () => {
+    const r = await call("render", { code: "difference() { cube([240, 170, 40]); translate([3, 3, 3]) cube([234, 164, 40]); }", title: "Bigger box", width: 64, height: 64 });
+    expect(textOf(r)).toMatch(/^- Battery: .* · on a free place beside the model$/m);
+    expect(textOf(r)).not.toContain("DOES NOT FIT");
+    const latest = app.viewer.state.latest!;
+    for (const item of latest.objects.slice(1)) expect(apart(item, latest)).toBe(true);
+  });
+
+  it("leaves a separate thing without a position where it was drawn when there is room for it", async () => {
+    await call("render", { code: BOX, title: "Box", width: 64, height: 64 });
+    const drawn = (name: string, at: string) => ({ name, code: `translate(${at}) cube(10);`, moves_with_model: false });
+    const r = await call("show_with_model", { objects: [drawn("Inside", "[20, 20, 3]"), drawn("Same place", "[25, 20, 3]"), drawn("Outside", "[150, 0, 0]")], width: 64, height: 64 });
+    expect(textOf(r)).toMatch(/^- Inside: X 20 … 30 · .* · fits/m);
+    expect(textOf(r)).toMatch(/^- Same place: .* · on a free place beside the model$/m);
+    expect(textOf(r)).toMatch(/^- Outside: X 150 … 160 · .* · fits/m);
+    expect(textOf(r)).toContain("where they were drawn: Same place.");
+  });
+
+  it("puts the first of several copies at the position and the others beside the model", async () => {
+    const r = await call("show_with_model", { objects: [{ name: "Die", code: "cube(10);", position: [20, 20, 3], count: 3 }], width: 64, height: 64 });
+    expect(textOf(r)).toMatch(/^- Die: X 20 … 30 · Y 20 … 30 · Z 3 … 13 · .* · loose · fits/m);
+    expect(textOf(r).match(/on a free place beside the model$/gm)).toHaveLength(2);
+    expect(textOf(r)).not.toContain("where they were drawn");
+  });
+
+  it("names the things beside the model as in the list", async () => {
+    await call("render", { code: "cube([60, 60, 20]);", title: "Block", width: 64, height: 64 });
+    const die = { name: "Die", code: "cube(10);", moves_with_model: false };
+    const pair = { name: "Die", code: "cube(10); translate([20, 0, 0]) cube(10);", moves_with_model: false };
+    const r = await call("show_with_model", { objects: [{ ...die, position: [20, 20, 25] }, die, pair], width: 64, height: 64 });
+    expect(textOf(r)).toMatch(/^- Die: .* · fits/m);
+    expect(textOf(r)).toMatch(/^- Die 2: .* · on a free place beside the model$/m);
+    expect(textOf(r)).toContain("where they were drawn: Die 2, Die 3.");
+    expect(textOf(r)).toContain("one body on the table: Die 3 (2 solids).");
+  });
+
+  it("tests what the model holds in its place, also after the same thing lay beside the model", async () => {
+    const code = "cube([60, 60, 20]);";
+    const block = { name: "Block", code: "translate([20, 20, 5]) cube([20, 20, 150]);", weight_g: 500 };
+    await call("render", { code, title: "Foot", width: 64, height: 64 });
+    const beside = await call("show_with_model", { objects: [{ ...block, moves_with_model: false }], width: 64, height: 64 });
+    expect(textOf(beside)).toContain("on a free place beside the model");
+    await call("show_with_model", { objects: [block], width: 64, height: 64 });
+    const angle = async () => Number(/With a grip it would tip at (\d+)°/.exec(textOf(await call("physics_test", { code, test: "tip", directions: [180] })))?.[1]);
+    // It tips over the edge of the foot, x = 0. A block that collides beside the foot would hold it up.
+    expect(await angle()).toBeLessThan(25);
+  });
+
+  it("shows the objects with the version they were checked with when the user picks another one meanwhile", async () => {
+    await call("render", { code: "square(300);", title: "Flat", width: 64, height: 64 });
+    const flat = app.viewer.state.latest!;
+    await call("render", { code: BOX, title: "Box", width: 64, height: 64 });
+    const box = app.viewer.state.latest!, flatObjects = flat.objects;
+    const page = new WebSocket(`${app.viewer.url!.replace("http", "ws")}/ws`);
+    const evaluate = engine.run.bind(engine);
+    const run = vi.spyOn(engine, "run");
+    try {
+      await new Promise((resolve, reject) => page.on("open", resolve).on("error", reject));
+      run.mockImplementationOnce(async (...args) => {
+        page.send(JSON.stringify({ type: "request-model", version: flat.version }));
+        await vi.waitFor(() => expect(app.viewer.focused).toBe(flat));
+        return evaluate(...args);
+      });
+      const r = await call("show_with_model", { objects: [{ name: "Cork", code: "cylinder(d = 11, h = 21);", count: 2 }], width: 64, height: 64 });
+      expect(textOf(r)).toContain(`Shown with Box (v${box.version}):`);
+      expect(box.objects.map((o) => o.name)).toEqual(["Cork", "Cork 2"]);
+      expect(flat.objects).toBe(flatObjects);
+    } finally {
+      run.mockRestore();
+      page.terminate();
+    }
+  });
+
+  it("explains counts that cannot be, and changes nothing", async () => {
+    const before = app.viewer.state.latest!.objects;
+    const text = async (objects: object[]) => {
+      const r = await call("show_with_model", { objects, width: 64, height: 64 });
+      expect(r.isError).toBe(true);
+      return textOf(r);
+    };
+    expect(await text([{ name: "Pin", code: "cube(5);", count: 2, moves_with_model: true }])).toContain("copies are separate things");
+    expect(await text([{ name: "Pin", code: "cube(5);", count: 12 }, { name: "Nut", code: "cube(4);", count: 8 }])).toMatch(/^These are 20 separate things, but the table takes 19 besides the model\./);
+    expect(app.viewer.state.latest!.objects).toBe(before);
+  });
+
+  it("says when a render has several separate solids, which the table takes as one body", async () => {
+    const two = "cube(10); translate([20, 0, 0]) cube(10);";
+    const note = /This render has 2 separate solids that are not joined to each other\. .*Try it tab they are one rigid body.*show_with_model/;
+    expect(textOf(await call("render", { code: two, width: 64, height: 64 }))).toMatch(note);
+    expect(textOf(await call("render_multiview", { code: two, width: 128, height: 128 }))).toMatch(note);
+    expect(textOf(await call("render_turntable", { code: two, frames: 4, width: 128, height: 128 }))).toMatch(note);
+    expect(textOf(await call("show_with_model", { code: two, objects: [], width: 64, height: 64 }))).toMatch(note);
+    // OpenSCAD does not join these, though they touch: along an edge, and but for the rounding of 0.1 + 0.2.
+    for (const code of ["cube(10); translate([10, 10, 2]) cube(5);", "cube([50, 50, 0.3]); translate([20, 20, 0.1 + 0.2]) cube(10);"]) {
+      expect(textOf(await call("render", { code, width: 64, height: 64 }))).toMatch(note);
+    }
+    // Touching parts, a cavity and a flat design are one.
+    for (const code of ["cube(10); translate([10, 0, 0]) cube(10);", "difference() { cube(10); translate([2, 2, 2]) cube(5); }", "square(10); translate([20, 0]) square(10);"]) {
+      expect(textOf(await call("render", { code, width: 64, height: 64 }))).not.toContain("separate solids");
+    }
+  });
+
+  it("says when an object is one body of several solids", async () => {
+    await call("render", { code: BOX, title: "Box", width: 64, height: 64 });
+    const code = "for (i = [0 : 2]) translate([i * 20, -30, 0]) cube(10);";
+    const loose = textOf(await call("show_with_model", { objects: [{ name: "Dice", code, moves_with_model: false }], width: 64, height: 64 }));
+    expect(loose).toContain("one body on the table: Dice (3 solids).");
+    const held = textOf(await call("show_with_model", { objects: [{ name: "Dice", code }], width: 64, height: 64 }));
+    expect(held).not.toContain("solids");
+  });
+
+  it("does not record the model of a call that fails", async () => {
+    const { version, objects } = app.viewer.state.latest!;
+    const broken = await call("show_with_model", { code: "cube(33);", objects: [{ name: "Broken", code: "cube([1, 2" }] });
+    expect(textOf(broken)).toMatch(/^"Broken" could not be built. Nothing was changed./);
+    expect(textOf(await call("show_with_model", { code: "cube([3", objects: [LID] }))).toMatch(/^The model could not be built. Nothing was changed./);
+    expect(textOf(await call("show_with_model", { code: "square(3);", objects: [LID] }))).toContain("The model is a 2D design");
+    expect(textOf(await call("show_with_model", { params: { w: 3 }, objects: [LID] }))).toContain("pass its `code` or `file` too");
+    expect(app.viewer.state.latest).toMatchObject({ version, objects });
   });
 
   it("changes nothing when one of the objects is broken", async () => {
