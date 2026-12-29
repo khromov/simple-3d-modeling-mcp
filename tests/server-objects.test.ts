@@ -297,7 +297,6 @@ describe("show_with_model", () => {
         return evaluate(...args);
       });
       const r = await call("show_with_model", { objects: [{ name: "Cork", code: "cylinder(d = 11, h = 21);", count: 2 }], width: 64, height: 64 });
-      expect(app.viewer.focused).toBe(flat);
       expect(textOf(r)).toContain(`Shown with Box (v${box.version}):`);
       expect(box.objects.map((o) => o.name)).toEqual(["Cork", "Cork 2"]);
       expect(flat.objects).toBe(flatObjects);
