@@ -889,6 +889,8 @@ export function createServer(opts: CreateServerOptions): AppServer {
     if (!source) return { content: [text([...parts, "Its code was not kept."].join("\n\n"))] };
     if (source.params) parts.push(`Rendered with these \`params\`: ${source.params.join("; ")}`);
     if (path) parts.push(`Rendered from the file ${path}, which may have changed since.`);
+    const size = Buffer.byteLength(source.code);
+    if (size > MAX_INLINE_BYTES) return { content: [text([...parts, `Its code is too large to return (${size} bytes).`].join("\n\n"))] };
     if (path) parts.push("Files that it includes or imports are not part of the code below, and their relative paths only work from its folder. If it has any, save the code as a new file in that folder and render that with `file`.");
     parts.push("To go back to this version, render its code again. The code:");
     // On its own, so that it can be used as it is.

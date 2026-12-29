@@ -107,6 +107,17 @@ describe("reading earlier versions with stress_setup", () => {
     expect(await (await fetch(`${app.viewer.url}/source/3`)).json()).toEqual({ code: "square([30, 10]);", file: "plate.scad" });
   });
 
+  it("does not return code that is too large for a tool result", async () => {
+    const file = join(outDir, "points.scad");
+    writeFileSync(file, `cube(3);\n${"// 0123456789\n".repeat(160_000)}`);
+    await render({ file });
+    const r = await call("stress_setup", { version: 4 });
+    expect(r.isError).toBeFalsy();
+    expect(r.content).toHaveLength(1);
+    expect(textOf(r)).toContain("Size: 3 × 3 × 3 mm");
+    expect(textOf(r)).toContain(`Rendered from the file ${file}, which may have changed since.\n\nIts code is too large to return (2240009 bytes).`);
+  });
+
   it("still takes a call without any arguments", async () => {
     const r = await session.callTool("stress_setup", undefined as never);
     expect(r?.isError).toBeFalsy();
