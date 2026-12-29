@@ -23,6 +23,7 @@ import { Card, heading, icon, sheet, text, type Ctx } from "./cards.js";
 import { clamp, hash, inCubic, inOut, inQuad, lerp, outBack, outCubic, outQuint, seg, spring, thump } from "./ease.js";
 import { Floor } from "./floor.js";
 import { face, fitWord, mount, standWord } from "./layout.js";
+import { buildPhone } from "./phone.js";
 import type { FilmRenderer } from "./render.js";
 import { BentStand, edgesOf, geometryOf, inkLines, Layer, ORIGIN, plastic, Solid, type Models, type StressHead } from "./stand.js";
 import { C } from "./theme.js";
@@ -512,33 +513,6 @@ export function createFilm(film: FilmRenderer, scene: Scene, data: FilmData) {
         set(tip.add(new Vector3(1.5 + 90 * (1 - come) + 200 * leave, 0, 0)), new Vector3(-1, 0, 0), 74);
       }
     });
-  }
-
-  function buildPhone(): Group {
-    const g = new Group();
-    const r = 9, w = 72, h = 148;
-    const outline = new Shape();
-    outline.moveTo(-w / 2 + r, -h / 2).lineTo(w / 2 - r, -h / 2).absarc(w / 2 - r, -h / 2 + r, r, -Math.PI / 2, 0, false)
-      .lineTo(w / 2, h / 2 - r).absarc(w / 2 - r, h / 2 - r, r, 0, Math.PI / 2, false)
-      .lineTo(-w / 2 + r, h / 2).absarc(-w / 2 + r, h / 2 - r, r, Math.PI / 2, Math.PI, false)
-      .lineTo(-w / 2, -h / 2 + r).absarc(-w / 2 + r, -h / 2 + r, r, Math.PI, Math.PI * 1.5, false);
-    const body = new Mesh(new ExtrudeGeometry(outline, { depth: 8, bevelEnabled: false, curveSegments: 16 }), new MeshLambertMaterial({ color: "#2b2d31" }));
-    const screen = new Card(66, 142, 0.1, (c, cw, ch) => {
-      c.beginPath(); c.roundRect(0, 0, cw, ch, 6.5); c.clip();
-      c.fillStyle = C.blue; c.fillRect(0, 0, cw, ch);
-      c.fillStyle = C.yellow; c.beginPath(); c.arc(cw * 0.72, ch * 0.66, 30, 0, 7); c.fill();
-      c.fillStyle = C.red; c.fillRect(0, ch * 0.7, cw * 0.55, ch);
-      c.fillStyle = C.paper; c.beginPath(); c.moveTo(cw * 0.3, ch); c.lineTo(cw, ch * 0.76); c.lineTo(cw, ch); c.fill();
-      text(c, "10:10", cw / 2, 37, 21, { weight: 560, color: "#ffffff", align: "center" });
-      c.fillStyle = "#101216"; c.beginPath(); c.roundRect(cw / 2 - 9, 4, 18, 5, 2.5); c.fill();
-    }, { glow: 0.6 });
-    (screen.mesh.material as MeshLambertMaterial[]).forEach((m, i) => { m.visible = i === 4; m.transparent = true; });
-    screen.mesh.castShadow = false;
-    screen.group.position.z = 8.25;
-    body.castShadow = body.receiveShadow = true;
-    const edge = edgesOf(body.geometry, inkLines("#0c0d0f", 2));
-    g.add(body, screen.group, edge);
-    return g;
   }
 
   /** A chunky arrow like the ones of the viewer; `set` puts its tip somewhere. */
