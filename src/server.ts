@@ -726,7 +726,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
 
       const placed: PlacedObject[] = [];
       const given: boolean[] = [];
-      const clumps: string[] = [];
+      const clumps: { entry: number; solids: number }[] = [];
       for (const [entry, o] of args.objects.entries()) {
         const { src, outcome } = await loadModel(o, o.params);
         if (!outcome.ok) return failure(`"${o.name}" could not be built. ${UNCHANGED}`, outcome.log);
@@ -735,7 +735,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
         const color = o.color ?? OBJECT_COLORS[entry % OBJECT_COLORS.length];
         const mesh = placeMesh(outcome.model.mesh, position, rotation, color);
         given.push(o.position !== undefined || !loose(o));
-        if (loose(o) && outcome.model.solids > 1) clumps.push(`${o.name} (${outcome.model.solids} solids)`);
+        if (loose(o) && outcome.model.solids > 1) clumps.push({ entry, solids: outcome.model.solids });
         placed.push({
           name: o.name.trim() || defaultTitle(src),
           key: `${outcome.model.key}@${JSON.stringify([position, rotation])}`,
@@ -749,14 +749,15 @@ export function createServer(opts: CreateServerOptions): AppServer {
       }
       // Without a position a separate thing stays where it was drawn, unless something is there already: then it goes beside the model.
       const inPlace = [{ mesh: model.mesh }, ...placed.filter((_, i) => given[i])];
-      const moved: string[] = [];
+      const moved: number[] = [];
       for (const o of placed.filter((_, i) => !given[i])) {
         for (const other of inPlace) if (!o.anywhere) o.anywhere = await clash(other.mesh, o.mesh);
-        if (o.anywhere) moved.push(o.name);
+        if (o.anywhere) moved.push(o.entry);
         else inPlace.push(o);
       }
       const objects = layOut(model.mesh, placed.flatMap((o) => Array.from({ length: args.objects[o.entry].count ?? 1 }, (_, copy) => ({ ...o, anywhere: o.anywhere || copy > 0 }))));
       for (const [i, name] of numberDuplicates(objects.map((o) => o.name)).entries()) objects[i].name = name;
+      const nameOf = (entry: number) => objects.find((o) => o.entry === entry)!.name; // as in the list, where no two are the same
 
       let version: ModelVersion;
       if (built) version = record(built.model, built.src, args.title, args.params, objects);
@@ -767,8 +768,8 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const png = renderMeshPng(mergeMeshes([shown, ...version.objects.map((o) => o.mesh)]), { camera, projection: "perspective", width: args.width ?? 1024, height: args.height ?? 768 });
       const lines = built ? [summary(built.model, built.cached)] : [];
       lines.push(version.objects.length > 0 ? `Shown with ${version.title} (v${version.version}):\n${report}` : `Only ${version.title} (v${version.version}) is shown now.`);
-      if (moved.length > 0) lines.push(`Beside the model because they have no position and something is in the way where they were drawn: ${moved.join(", ")}. Pass a position to put one in its place, for example a lid on its box.`);
-      if (clumps.length > 0) lines.push(`Made of solids that do not touch each other, but one body on the table: ${clumps.join(", ")}. Give each solid an entry of its own, or draw one and use count, to let the user pick them up one by one.`);
+      if (moved.length > 0) lines.push(`Beside the model because they have no position and something is in the way where they were drawn: ${moved.map(nameOf).join(", ")}. Pass a position to put one in its place, for example a lid on its box.`);
+      if (clumps.length > 0) lines.push(`Made of solids that do not touch each other, but one body on the table: ${clumps.map((c) => `${nameOf(c.entry)} (${c.solids} solids)`).join(", ")}. Give each solid an entry of its own, or draw one and use count, to let the user pick them up one by one.`);
       if (viewerUrl) lines.push(`Interactive viewer: ${viewerUrl}`);
       return { content: [image(png), text(lines.join("\n\n"))] };
     }),

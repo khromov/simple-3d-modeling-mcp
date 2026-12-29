@@ -258,6 +258,17 @@ describe("show_with_model", () => {
     expect(textOf(r)).not.toContain("where they were drawn");
   });
 
+  it("names the things beside the model as in the list", async () => {
+    await call("render", { code: "cube([60, 60, 20]);", title: "Block", width: 64, height: 64 });
+    const die = { name: "Die", code: "cube(10);", moves_with_model: false };
+    const pair = { name: "Die", code: "cube(10); translate([20, 0, 0]) cube(10);", moves_with_model: false };
+    const r = await call("show_with_model", { objects: [{ ...die, position: [20, 20, 25] }, die, pair], width: 64, height: 64 });
+    expect(textOf(r)).toMatch(/^- Die: .* · fits/m);
+    expect(textOf(r)).toMatch(/^- Die 2: .* · on a free place beside the model$/m);
+    expect(textOf(r)).toContain("where they were drawn: Die 2, Die 3.");
+    expect(textOf(r)).toContain("one body on the table: Die 3 (2 solids).");
+  });
+
   it("tests what the model holds in its place, also after the same thing lay beside the model", async () => {
     const code = "cube([60, 60, 20]);";
     const block = { name: "Block", code: "translate([20, 20, 5]) cube([20, 20, 150]);", weight_g: 500 };
