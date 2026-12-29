@@ -22,6 +22,8 @@ export interface ModelVersion {
   /** Identifies the source+params that produced the mesh (dedupes repeat pushes). */
   key?: string;
   source?: ModelSource;
+  /** Full path of the file it was rendered from. Not part of `source`, which the page gets. */
+  path?: string;
   /** Shown together with the model. */
   objects: PlacedObject[];
   /** Changes whenever `objects` does. */
@@ -41,6 +43,7 @@ export interface AddVersionInput {
   is2D?: boolean;
   key?: string;
   source?: ModelSource;
+  path?: string;
 }
 
 export class ViewerState {
@@ -81,6 +84,7 @@ export class ViewerState {
       is2D: input.is2D ?? false,
       key: input.key,
       source: input.source,
+      path: input.path,
       objects: [],
       objectsRevision: this._objectsRevision,
     };

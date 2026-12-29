@@ -340,7 +340,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
     // Looking at or testing the same model again without a title must not rename it.
     const latest = viewer.state.latest;
     const known = latest?.key === model.key ? latest.title : defaultTitle(src);
-    return viewer.pushModel({ mesh: model.mesh, stats: model.stats, is2D: model.is2D, title: title?.trim() || known, key: model.key, source });
+    return viewer.pushModel({ mesh: model.mesh, stats: model.stats, is2D: model.is2D, title: title?.trim() || known, key: model.key, source, path: src.path });
   }
 
   /** Starts the viewer, and opens it in the browser the first time. */
@@ -878,7 +878,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
     const version = viewer.state.getVersion(number);
     if (!version) throw new UserError(`There is no version ${number} in the history, which has v${versions[0].version} to v${versions.at(-1)!.version}. Call stress_setup without \`version\` for their names.`);
 
-    const { source, objects } = version;
+    const { source, path, objects } = version;
     const parts = [`Model: ${version.title} (v${version.version})\n${formatStats(version.stats, { is2D: version.is2D })}`];
     if (objects.length > 0) parts.push(`Shown with it: ${objects.map((o) => o.name).join(", ")}`);
     if (!version.is2D) {
@@ -888,7 +888,8 @@ export function createServer(opts: CreateServerOptions): AppServer {
     }
     if (!source) return { content: [text([...parts, "Its code was not kept."].join("\n\n"))] };
     if (source.params) parts.push(`Rendered with these \`params\`: ${source.params.join("; ")}`);
-    if (source.file) parts.push(`Rendered from the file ${source.file}, which may have changed since. Files that it includes or imports are not part of the code below, and their relative paths only work from its folder.`);
+    if (path) parts.push(`Rendered from the file ${path}, which may have changed since.`);
+    if (path) parts.push("Files that it includes or imports are not part of the code below, and their relative paths only work from its folder. If it has any, save the code as a new file in that folder and render that with `file`.");
     parts.push("To go back to this version, render its code again. The code:");
     // On its own, so that it can be used as it is.
     return { content: [text(parts.join("\n\n")), text(source.code)] };

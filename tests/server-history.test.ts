@@ -98,9 +98,13 @@ describe("reading earlier versions with stress_setup", () => {
     writeFileSync(file, "circle(4);");
     const [about, code] = textsOf(await call("stress_setup", { version: 3 }));
     expect(code).toBe("square([30, 10]);");
-    expect(about).toContain("Rendered from the file plate.scad, which may have changed since.");
+    expect(about).toContain(`Rendered from the file ${file}, which may have changed since.`);
     expect(about).toContain("2D design: 30 × 10 mm");
     expect(about).not.toMatch(/force test|stress_test/);
+  });
+
+  it("keeps the folder of a file from the page", async () => {
+    expect(await (await fetch(`${app.viewer.url}/source/3`)).json()).toEqual({ code: "square([30, 10]);", file: "plate.scad" });
   });
 
   it("still takes a call without any arguments", async () => {
