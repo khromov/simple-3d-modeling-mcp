@@ -119,6 +119,8 @@ export class ViewerScene {
   #home: { position: Vector3; target: Vector3 } | null = null;
   #lastRadius = 0;
   #swipeScrolls = false;
+  /** Something changed since the last frame. Nothing is drawn otherwise: a chat can have many of these open at once. */
+  #dirty = true;
   readonly #onContextLost: (() => void) | undefined;
 
   /**
@@ -133,6 +135,7 @@ export class ViewerScene {
     this.#controls = new OrbitControls(this.#camera, this.#renderer.domElement);
     this.#controls.enableDamping = true;
     this.#controls.autoRotateSpeed = 1.5;
+    this.#controls.addEventListener("change", () => (this.#dirty = true)); // the camera moved, by hand or by itself
     // Middle-drag pans, like right-drag (the scroll wheel already zooms), as in most CAD tools.
     this.#controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN };
     // Keep the browser's middle-click autoscroll from starting as well.
@@ -169,12 +172,15 @@ export class ViewerScene {
       // toolbar, while the camera still orbits the model's centre.
       this.#camera.setViewOffset(w, h, 0, Math.round(Math.min(36, h * 0.05)), w, h);
       this.#renderer.setSize(w, h);
+      this.#dirty = true;
     };
     const observer = new ResizeObserver(resize);
     observer.observe(container);
     resize();
     const draw = () => {
       this.#controls.update();
+      if (!this.#dirty) return;
+      this.#dirty = false;
       this.#renderer.render(this.#scene, this.#camera);
     };
     this.#renderer.setAnimationLoop(draw);
@@ -182,6 +188,7 @@ export class ViewerScene {
     let onScreen = true;
     const visibility = new IntersectionObserver((entries) => {
       onScreen = entries.at(-1)!.isIntersecting;
+      this.#dirty = true; // the browser may have dropped the picture meanwhile
       this.#renderer.setAnimationLoop(onScreen ? draw : null);
       if (onScreen && this.#renderer.getContext().isContextLost()) this.#onContextLost?.();
     });
@@ -207,12 +214,14 @@ export class ViewerScene {
 
   setEdges(visible: boolean): void {
     this.#showEdges = visible;
+    this.#dirty = true;
     if (this.#edges) this.#edges.visible = visible;
     for (const o of this.#objects.children) if (o instanceof LineSegments) o.visible = visible;
   }
 
   setWireframe(on: boolean): void {
     this.#material.wireframe = on;
+    this.#dirty = true;
   }
 
   /** Whether scrolling zooms. If not, it scrolls the page. */
@@ -233,6 +242,7 @@ export class ViewerScene {
   /** Shows or hides the grid and the axes. */
   setGrid(visible: boolean): void {
     this.#showGrid = visible;
+    this.#dirty = true;
     if (this.#grid) this.#grid.visible = visible;
     this.#axes.visible = visible && this.#mesh !== null;
   }
@@ -241,6 +251,7 @@ export class ViewerScene {
   setModelColor(hex: string): void {
     this.#modelColor = new Color(hex);
     this.#paintColors();
+    this.#dirty = true;
   }
 
   resetView(): void {
@@ -297,6 +308,7 @@ export class ViewerScene {
     this.#lastRadius = radius;
     this.#key.position.set(radius * 2, -radius * 3, radius * 4);
     this.#fill.position.set(-radius * 3, radius * 2, -radius);
+    this.#dirty = true;
   }
 
   /** Shows other objects with the model, in its coordinates. They have their own colours and do not affect the framing. */
@@ -311,6 +323,7 @@ export class ViewerScene {
       edges.visible = this.#showEdges;
       this.#objects.add(new Mesh(geometry, this.#material), edges);
     }
+    this.#dirty = true;
   }
 
   dispose(): void {
@@ -346,6 +359,7 @@ export class ViewerScene {
       this.#axisMaterials[i].hidden.color.set(color);
     });
     this.#rebuildGrid(this.#gridSize);
+    this.#dirty = true;
   }
 
   #rebuildGrid(size: number): void {

@@ -291,6 +291,8 @@ export class StressScene {
   #spotLabel: Label | null = null;
   #pointer: { x: number; y: number } | null = null;
   #pointerMoved = false;
+  /** Something changed since the last frame, which is not drawn again otherwise. */
+  #dirty = true;
   #press: { x: number; y: number } | null = null;
 
   constructor() {
@@ -301,6 +303,7 @@ export class StressScene {
     this.#controls = new OrbitControls(this.#camera, canvas);
     this.#controls.enableDamping = true;
     this.#controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN };
+    this.#controls.addEventListener("change", () => (this.#dirty = true)); // the camera moved
     canvas.addEventListener("mousedown", (e) => {
       if (e.button === 1) e.preventDefault(); // no autoscroll
     });
@@ -342,10 +345,12 @@ export class StressScene {
       // Lens shift: centre the part in the space above the toolbar.
       this.#camera.setViewOffset(w, h, 0, Math.round(Math.min(36, h * 0.05)), w, h);
       this.#renderer.setSize(w, h);
+      this.#dirty = true;
     };
     const observer = new ResizeObserver(resize);
     observer.observe(container);
     resize();
+    this.#dirty = true;
     this.#renderer.setAnimationLoop(() => this.#frame());
     return () => {
       observer.disconnect();
@@ -373,6 +378,7 @@ export class StressScene {
   setModelColor(hex: string): void {
     this.#modelColor = new Color(hex);
     this.#paintModel();
+    this.#dirty = true;
   }
 
   resetView(): void {
@@ -424,10 +430,12 @@ export class StressScene {
     if (ratio < 0.6 || ratio > 1.6) this.resetView();
     this.#key.position.set(this.#radius * 2, -this.#radius * 3, this.#radius * 4);
     this.#fill.position.set(-this.#radius * 3, this.#radius * 2, -this.#radius);
+    this.#dirty = true;
   }
 
   /** Marks the held and loaded faces. `highlight` is the place whose list entry is pointed at. */
   setPlaces(places: PlaceMark[], highlight: string | null = null): void {
+    this.#dirty = true;
     disposeAll(this.#places);
     for (const { element } of this.#labels) element.remove();
     this.#labels = [];
@@ -453,6 +461,7 @@ export class StressScene {
 
   /** What a click would select. */
   setPreview(preview: Preview | null): void {
+    this.#dirty = true;
     disposeAll(this.#preview);
     if (!preview) return;
     if (preview.wall) this.#preview.add(...this.#wallObjects(preview.wall).objects);
@@ -512,6 +521,7 @@ export class StressScene {
   }
 
   hideField(): void {
+    this.#dirty = true;
     this.#setupGroup.visible = true;
     this.#resultGroup.visible = false;
     this.#stage(false);
@@ -581,6 +591,8 @@ export class StressScene {
       this.#pointerMoved = false;
       this.onHover(this.#pointer && this.#hit(this.#pointer.x, this.#pointer.y));
     }
+    if (!this.#dirty) return;
+    this.#dirty = false;
     this.#renderer.render(this.#scene, this.#camera);
     this.#placeLabels();
   }
@@ -605,6 +617,7 @@ export class StressScene {
     const spot = this.#spot!;
     spot.mesh.position.fromBufferAttribute(position, spot.vertex);
     this.#spotLabel!.at.copy(spot.mesh.position);
+    this.#dirty = true;
   }
 
   #placeLabels(): void {
@@ -717,6 +730,7 @@ export class StressScene {
     this.#spotMaterial.color.set(t.edges);
     this.#spotRing.color.set(this.#dark ? 0x143560 : 0xf3efe6);
     this.#rebuildGrid();
+    this.#dirty = true;
   }
 
   #rebuildGrid(): void {
