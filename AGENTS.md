@@ -17,6 +17,7 @@ npm run dev:viewer   # viewer UI with hot reload, against a real ViewerServer se
 npm run typecheck    # sources (tsconfig.json), tests (tsconfig.test.json), viewer (svelte-check)
 npm test             # vitest; runs `npm run assets` and `npm run build:viewer` first
 npx vitest run tests/rendering/software-renderer.test.ts   # a single file
+FUZZ_RUNS=100000 npx vitest run tests/fuzz   # the property tests with more random inputs than the usual 200
 bun --bun vitest run # the same suite on the Bun runtime (CI runs latest Bun)
 npm run test:parity  # build, then run the stdio scenario on Node and on Bun and compare every response and exported file
 npm run build:mcpb   # Claude Desktop extension → sketchpad-3d.mcpb
@@ -78,6 +79,7 @@ scripts/build-mcpb.sh   bundle layout: server/{dist,assets,node_modules,package.
 scripts/capture-mcp-traffic.mjs  raw JSON-RPC capture of dist/ over stdio, volatile values masked; fails on unexpected outcomes and on tools it never calls (CI smoke test)
 scripts/check-runtime-parity.mjs  runs that capture on Node and Bun and compares them; what may differ is listed in `comparable()`
 mcpb/manifest.json      Claude Desktop extension manifest (tools list, user_config → env)
+.github/tools/devcontainer/  the devcontainer CLI that devcontainer.yml installs, pinned by its lockfile
 .devcontainer/devcontainer.json  dev container (Node 22 + Bun + Claude Code); .github/workflows/devcontainer.yml builds and tests inside it
 ```
 
@@ -119,6 +121,7 @@ Request flow: a tool handler calls `prepareSource({ code | file })`, then `Model
 ## Tests
 
 - `tests/helpers/meshes.ts` (`box`, `lShape`) builds meshes without OpenSCAD; use it for renderer and geometry tests.
+- `tests/fuzz/` has property tests with random input ([fast-check](https://fast-check.dev/)) for what reads models, files and OpenSCAD's output. `fc.assert()` returns a promise in fast-check 5: without `await` a failing property passes. Import it as `import * as fc from "fast-check"`, which OpenSSF Scorecard's Fuzzing check looks for. A failure prints the smallest input found; add that as a normal test too when you fix it.
 - WASM engine and server tests use the real bundled engine. Dispose engines and servers in `afterAll`.
 - Never write to real user folders in tests. Pass a temp `outputDir` to `createServer` and an `openUrl` stub so no browser opens.
 - The viewer server tests serve the built page from `dist/viewer-ui` (`pretest` builds it; build it yourself before running a single viewer test file with `npx vitest`). `tests/package-manifest.test.ts` rebuilds `dist/`, so `vitest.config.ts` puts it in its own project that runs after all the others.
@@ -134,6 +137,8 @@ Request flow: a tool handler calls `prepareSource({ code | file })`, then `Model
 
 - Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `perf:`, `docs:`, `ci:`, `build:`, `feat!:` / `BREAKING CHANGE:`). release-please reads them on `main`.
 - **Do not edit versions by hand.** release-please manages `package.json`, `package-lock.json`, `mcpb/manifest.json` (via `extra-files`), `.release-please-manifest.json` and `CHANGELOG.md`.
-- Merging the release PR tags `vX.Y.Z`. `.github/workflows/release.yml` then type-checks, tests, publishes to npm with trusted publishing (OIDC, provenance, no token), and uploads the `.mcpb` to the GitHub release. `package.json` `repository.url` must stay `git+https://github.com/khromov/sketchpad-3d-model-mcp.git`, the repository's real address, or OIDC publishing fails; the trusted publisher on npmjs.com names the repository too.
+- Merging the release PR tags `vX.Y.Z`. `.github/workflows/release.yml` then type-checks, tests, publishes to npm with trusted publishing (OIDC, provenance, no token), and uploads the `.mcpb` and its provenance to the GitHub release. `package.json` `repository.url` must stay `git+https://github.com/khromov/sketchpad-3d-model-mcp.git`, the repository's real address, or OIDC publishing fails; the trusted publisher on npmjs.com names the repository too.
 - Keep these in sync: the npm version in `release.yml` and `tests/package-manifest.test.ts` (currently 12.2.3), the Node range in `package.json` `engines` and `mcpb/manifest.json` `compatibility.runtimes.node`, and the lowest Bun version in `engines` and the `test-bun` job of `ci.yml`.
+- Actions in the workflows are pinned by commit hash, with the version in a comment (`uses: actions/checkout@<sha> # v7.0.1`). Dependabot (`.github/dependabot.yml`) updates hash and comment together. Any lockfile in the repository counts for OpenSSF Scorecard's Vulnerabilities check; that is why the release job installs npm by version and not from a lockfile, which would list the advisories of everything npm bundles.
+- The release job attests the `.mcpb` (`actions/attest`) and uploads the provenance as `sketchpad-3d.mcpb.intoto.jsonl`; Scorecard's Signed-Releases check goes by that file name. `SECURITY.md` says how to verify it.
 - CI (`.github/workflows/ci.yml`) runs Linux/macOS/Windows × Node 22/24/26 and × latest Bun, plus the oldest supported Bun on Linux (tests via `bun --bun vitest run`), each followed by a stdio smoke test with `scripts/capture-mcp-traffic.mjs` (on the Bun jobs as part of `scripts/check-runtime-parity.mjs`, which compares Bun with Node 24), plus an `.mcpb` build whose unzipped server gets the same smoke test. The Bun job skips `tests/package-manifest.test.ts`, which would run npm itself under Bun. Workflows on PRs opened by release-please need a manual "Approve and run".
