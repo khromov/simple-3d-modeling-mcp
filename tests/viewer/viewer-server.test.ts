@@ -326,6 +326,18 @@ describe("ViewerServer", () => {
       expect(server.table.items.map((i) => i.id)).toEqual(["model"]);
     });
 
+    it("puts the model back on the table with the objects the AI shows around it", async () => {
+      server = new ViewerServer();
+      await server.start();
+      push(server, "A");
+      const page = await openPage(server);
+      page.change({ type: "remove", id: "model" });
+      await vi.waitFor(() => expect(ids(page)).toEqual([]));
+      // Held by the model, so without it there would be nothing to see of the phone.
+      server.setObjects(server.focused!, [{ ...pin("Phone"), held: true }]);
+      await vi.waitFor(() => expect(ids(page)).toEqual(["model"]));
+    });
+
     it("opens on the version the AI put objects around, until there is a new one or another one is picked", async () => {
       server = new ViewerServer();
       await server.start();

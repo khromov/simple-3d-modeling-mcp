@@ -444,7 +444,7 @@ export class ViewerServer {
     this.state.setObjects(entry, objects);
     this._selected = entry.version; // pages go to this version
     this._selectedHasObjects = objects.length > 0;
-    this.setTable(withNewObjects(this._table));
+    this.setTable(withModel(withNewObjects(this._table))); // what the model holds shows only with the model
     this.broadcast(this.updateMessage(entry));
   }
 
