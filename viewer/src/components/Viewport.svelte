@@ -9,20 +9,28 @@
     /** The model to show; null until the first one arrives. */
     mesh: ViewerMesh | null;
     /** Other objects shown with it. */
-    objects: ShownObject[];
+    objects: Pick<ShownObject, "mesh">[];
     dark: boolean;
-    modelColor: string;
+    modelColor?: string;
+    /** Start with the model turning. */
+    spin?: boolean;
+    /** Scrolling only zooms after a click, until the pointer leaves, and a swipe up or down scrolls the page: for a view inside a page that scrolls. */
+    clickToZoom?: boolean;
+    /** The view cannot draw any more, and has to be made anew. */
+    oncontextlost?: () => void;
   }
 
-  let { mesh, objects, dark, modelColor }: Props = $props();
+  let { mesh, objects, dark, modelColor = "#ff8c00", spin = false, clickToZoom = false, oncontextlost }: Props = $props();
 
   let edges = $state(true);
   let wireframe = $state(false);
-  let autoRotate = $state(false);
+  // svelte-ignore state_referenced_locally (only how it starts)
+  let autoRotate = $state(spin);
   let grid = $state(true);
   let helpOpen = $state(false);
+  let clicked = $state(false);
 
-  const scene = new ViewerScene({ onAutoRotateStop: () => (autoRotate = false) });
+  const scene = new ViewerScene({ onAutoRotateStop: () => (autoRotate = false), onContextLost: () => oncontextlost?.() });
   $effect(() => () => scene.dispose());
 
   $effect(() => scene.setTheme(dark));
@@ -31,13 +39,16 @@
   $effect(() => scene.setWireframe(wireframe));
   $effect(() => scene.setAutoRotate(autoRotate));
   $effect(() => scene.setGrid(grid));
+  $effect(() => scene.setZoom(!clickToZoom || clicked));
+  $effect(() => scene.setSwipeScrolls(clickToZoom));
   $effect(() => {
     if (mesh) scene.load(mesh);
   });
   $effect(() => scene.setObjects(mesh ? objects.map((o) => o.mesh) : []));
 </script>
 
-<div class="viewport" {@attach (container) => scene.mount(container)}>
+<!-- svelte-ignore a11y_no_static_element_interactions (only tells scrolling the page from zooming) -->
+<div class="viewport" onpointerdown={() => (clicked = true)} onpointerleave={() => (clicked = false)} {@attach (container) => scene.mount(container)}>
   <!-- Registration marks in the corners, as on a drawing sheet. -->
   <span class="mark tl" aria-hidden="true"></span>
   <span class="mark tr" aria-hidden="true"></span>
@@ -64,7 +75,7 @@
       <div class="hints" id="view-help" aria-hidden={!helpOpen}>
         <ul class="mouse">
           <li><kbd>Drag</kbd> rotate</li>
-          <li><kbd>Scroll</kbd> zoom</li>
+          <li>{#if clickToZoom}<kbd>Click</kbd> and{" "}{/if}<kbd>Scroll</kbd> zoom</li>
           <li><kbd>Right-drag</kbd> or <kbd>Middle-drag</kbd> pan</li>
         </ul>
         <ul class="touch">
@@ -101,7 +112,9 @@
   .viewport {
     flex: 1;
     position: relative;
+    /* So that it can become smaller again than the canvas in it. */
     min-width: 0;
+    min-height: 0;
     /* The canvas is transparent: this is the paper the model is drawn on. */
     background: radial-gradient(ellipse at 50% 45%, transparent 45%, var(--vignette)), var(--paper);
   }
@@ -156,7 +169,15 @@
     .hints .mouse { display: none; }
     .hints .touch { display: flex; }
   }
+  /* One line is too long here, as in the view in the chat. */
+  @media (max-width: 620px) {
+    .help { max-width: 100%; }
+    .hints { transition: none; }
+    .open .hints ul { flex-wrap: wrap; gap: 6px 14px; padding: 6px 12px; line-height: 1.8; white-space: normal; }
+    kbd { white-space: nowrap; }
+  }
   .toggle {
+    flex: none;
     width: 28px;
     height: 28px;
     border: 0;

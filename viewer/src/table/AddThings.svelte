@@ -13,7 +13,7 @@
     /** The version the viewer is showing. */
     current: number;
     full: boolean;
-    onversion: (version: number, title?: string) => void;
+    onversion: (version: number) => void;
     onobject: (kind: ObjectKind) => void;
   }
 
@@ -32,7 +32,7 @@
   const version = $derived(picked !== null && history.some((h) => h.version === picked) ? picked : current);
 
   function add() {
-    onversion(version, history.find((h) => h.version === version)?.title);
+    onversion(version);
   }
 </script>
 

@@ -10,8 +10,8 @@
  *
  * Every request is sent raw (no MCP client library) and every line the server
  * writes is recorded, along with the files it exported. Volatile values are
- * masked: the temp export folder, viewer port and evaluation time. Binary
- * payloads are replaced by a digest; for PNG and 3MF it covers the uncompressed
+ * masked: the temp export folder, viewer port, evaluation time and preview ids. Binary
+ * payloads are replaced by a digest; for PNG, 3MF and gzip it covers the uncompressed
  * content, because two zlib builds pack the same pixels into different bytes.
  * open_viewer runs with a stand-in for the browser, except on Windows, where
  * `start` cannot be replaced and the tool is skipped.
@@ -33,7 +33,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { crc32, inflateSync } from "node:zlib";
+import { crc32, gunzipSync, inflateSync } from "node:zlib";
 import AdmZip from "adm-zip";
 
 const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { runtime: { type: "string" } } });
@@ -92,6 +92,7 @@ function digest(bytes) {
     const entries = new AdmZip(bytes).getEntries().map((e) => `${e.entryName} ${e.header.size} bytes sha256:${sha(e.getData())}`);
     return `<zip of ${entries.join(", ")}, packed into ${bytes.length} bytes>`;
   }
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) return `<gzip of ${sha(gunzipSync(bytes))}, packed into ${bytes.length} bytes>`;
   return `<${bytes.length} bytes sha256:${sha(bytes)}>`;
 }
 
@@ -228,6 +229,7 @@ function makeNormalizer(outDir) {
     for (const d of dirs) s = s.split(d).join("<OUT>");
     return s
       .replace(/http:\/\/(localhost|127\.0\.0\.1):\d+/g, "http://$1:<PORT>")
+      .replace(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\/\d+\.\d+$)/, "<RUN>")
       .replace(/evaluated in \d+(\.\d+)?s/g, "evaluated in <T>s")
       .replace(/\bin \d+(\.\d+)? ?ms\b/g, "in <T>ms")
       .replace(/ mm in \d+(\.\d+)? s\./g, " mm in <T> s.");
@@ -253,7 +255,7 @@ function makeNormalizer(outDir) {
 // ---------------------------------------------------------------------------
 
 const CLIENT = { name: "traffic-capture", version: "1.0.0" };
-const init = (protocolVersion) => ["initialize", { protocolVersion, capabilities: {}, clientInfo: CLIENT }];
+const init = (protocolVersion, capabilities = {}) => ["initialize", { protocolVersion, capabilities, clientInfo: CLIENT }];
 
 /** Returns the problems that don't belong to a single call. */
 async function mainSession(s, rec, { browser }) {
@@ -289,6 +291,9 @@ async function mainSession(s, rec, { browser }) {
   // Simple informational tools
   await call("ok", "get_version");
   await call("ok", "list_libraries");
+  await call("by name", "library_docs", { query: "threaded_rod" });
+  await call("by words", "library_docs", { query: "snap fit" });
+  await call("no query (schema)", "library_docs", {}, "isError");
   await call("ok", "cheatsheet");
 
   // validate
@@ -335,6 +340,9 @@ async function mainSession(s, rec, { browser }) {
   await call("place off the model", "stress_test", { code: shelf, supports: held, loads: [{ at: { point: [0, 0, 500] }, force: [0, 0, -5] }], quality: "fast" }, "isError");
   await call("unknown plastic (schema)", "stress_test", { code: shelf, print: { material: "wood" } }, "isError");
   await call("after a test", "stress_setup");
+  await call("earlier version", "stress_setup", { version: 1 });
+  await call("no such version", "stress_setup", { version: 999 }, "isError");
+  await call("no arguments object", "stress_setup", undefined);
   await call("no page open", "switch_viewer_tab", { tab: "stress" });
   await call("unknown tab (schema)", "switch_viewer_tab", { tab: "table" }, "isError");
 
@@ -379,6 +387,28 @@ async function mainSession(s, rec, { browser }) {
 
   const missed = [...listed].filter((name) => !succeeded.has(name));
   if (missed.length) issues.push(`no successful call to ${missed.join(", ")}: add one to mainSession()`);
+  return issues;
+}
+
+/** A client that shows models in the chat (MCP Apps): what the view in it asks for. */
+async function inlineViewSession(s, rec) {
+  const issues = [];
+  let id = 0;
+  const req = async (label, method, params, expect, check) => {
+    const exchange = await s.request(++id, method, params);
+    rec(label, exchange, expect, check);
+    return exchange.receive.find((m) => m.id === id)?.result;
+  };
+  await req("initialize", ...init("2025-11-25", { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } }));
+  const list = await req("tools/list", "tools/list");
+  const uri = list?.tools.find((t) => t.name === "render")?._meta?.ui?.resourceUri;
+  if (!list?.tools.some((t) => t.name === "read_preview_mesh")) issues.push("the view's own tool is not listed");
+  await req("resources/list", "resources/list");
+  await req("resources/read the view", "resources/read", { uri }, "result", (r) => (r.result.contents[0].text.includes("<script type=\"module\">") ? undefined : "the view has no script in it"));
+  const render = await req("tools/call render", "tools/call", { name: "render", arguments: { code: "cube([40, 20, 10]);", width: 64, height: 64 } });
+  const preview = render?._meta?.["sketchpad-3d/preview"]?.id;
+  await req("tools/call read_preview_mesh", "tools/call", { name: "read_preview_mesh", arguments: { preview, offset: 0 } });
+  await req("tools/call read_preview_mesh: unknown", "tools/call", { name: "read_preview_mesh", arguments: { preview: "old", offset: 0 } }, "isError");
   return issues;
 }
 
@@ -450,6 +480,7 @@ async function main() {
       ]),
       // The SDK accepted any string here; tmcp rejects a malformed version.
       ["negotiate garbage", async (s, rec) => rec("initialize", await s.request(1, ...init("garbage")), "any")],
+      ["inline view", inlineViewSession],
       ["before initialize", async (s, rec) => rec("tools/list before initialize", await s.request(1, "tools/list"))],
       [
         "malformed input",

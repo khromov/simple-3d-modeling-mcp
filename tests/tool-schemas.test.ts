@@ -2,6 +2,8 @@ import { InMemoryTransport, type Session } from "@tmcp/transport-in-memory";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Engine } from "../src/engine/types.js";
+import { UI_EXTENSION, UI_MIME_TYPE } from "../src/inline/inline-view.js";
+import { MESH_TOOL } from "../src/inline/protocol.js";
 import { loadSchema, supportSchema } from "../src/lab/setup.js";
 import { createServer, type AppServer } from "../src/server.js";
 
@@ -17,7 +19,8 @@ describe("tool input schemas", () => {
     app = createServer({ engine, outputDir: "/nowhere", openUrl: () => {} });
     transport = new InMemoryTransport(app.server);
     session = transport.session();
-    await session.initialize("2025-06-18", {}, { name: "test", version: "0" });
+    // As a client that shows models in the chat, which is offered one tool more.
+    await session.initialize("2025-06-18", { extensions: { [UI_EXTENSION]: { mimeTypes: [UI_MIME_TYPE] } } }, { name: "test", version: "0" });
   });
 
   afterAll(async () => {
@@ -30,6 +33,7 @@ describe("tool input schemas", () => {
     const ajv = new Ajv2020({ strict: false });
     const { tools } = await session.listTools();
     expect(tools.length).toBeGreaterThan(10);
+    expect(tools.map((t) => t.name)).toContain(MESH_TOOL);
     const problems = tools.flatMap(({ name, inputSchema: { $schema: _, ...schema } }) => {
       ajv.validateSchema(schema);
       return (ajv.errors ?? []).map((e) => `${name}: ${e.instancePath.slice(1)} ${e.message}`);

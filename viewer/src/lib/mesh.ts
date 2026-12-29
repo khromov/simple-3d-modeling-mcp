@@ -20,6 +20,19 @@ const SRGB_TO_LINEAR = new Float32Array(256).map((_, i) => {
   return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 });
 
+/** Reads meshes that follow each other, as the view in the chat gets them. */
+export function decodeViewerMeshes(buf: ArrayBuffer): ViewerMesh[] {
+  const headers = new DataView(buf);
+  const meshes: ViewerMesh[] = [];
+  for (let start = 0; start < buf.byteLength; ) {
+    const hasColors = (headers.getUint32(start + 12, true) & 1) === 1;
+    const end = start + 16 + headers.getUint32(start + 8, true) * (hasColors ? 40 : 36);
+    meshes.push(decodeViewerMesh(buf.slice(start, end)));
+    start = end;
+  }
+  return meshes;
+}
+
 export function decodeViewerMesh(buf: ArrayBuffer): ViewerMesh {
   const dv = new DataView(buf);
   if (buf.byteLength < 16 || String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== "S3DM") {

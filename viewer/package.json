@@ -1,11 +1,11 @@
 {
   "name": "sketchpad-3d-model-mcp-viewer",
   "private": true,
-  "description": "Browser viewer page (Vite + Svelte), built into ../dist/viewer-ui and served by src/viewer/viewer-server.ts",
+  "description": "Browser viewer page (Vite + Svelte), built into ../dist/viewer-ui and served by src/viewer/viewer-server.ts, and the 3D view for the chat, built into ../dist/inline-view",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.inline.config.ts",
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && tsc -p tsconfig.node.json"
   },
   "devDependencies": {

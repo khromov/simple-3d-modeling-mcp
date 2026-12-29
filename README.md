@@ -29,7 +29,8 @@ Published on npm as `sketchpad-3d-model-mcp` (formerly `@khromov/simple-3d-model
 - **Will it hold?** — simulate a load on the printed part: where it bends, whether it breaks, and how much it sags after months or years. Knows PLA, PETG, ABS, ASA, PC and nylon, walls, infill and print direction.
 - **Will it stand?** — put the model on a simulated wooden table to see if it stands, tips, slides or falls. Play with it by hand, together with a phone, a mug, a book or a 1 kg weight.
 - **Does it fit?** — the AI can put other objects with your model, like a phone inside the case it designs, and measures whether they collide.
-- **BOSL2 and `text()`** — `include <BOSL2/std.scad>` and `text("…")` work out of the box.
+- **BOSL2 and `text()`** — `include <BOSL2/std.scad>` and `text("…")` work out of the box, and the AI can look up every BOSL2 module offline.
+- **3D in the chat** — clients that support [MCP Apps](https://modelcontextprotocol.io/extensions/apps) show each model right in the conversation, to rotate and zoom.
 - **Live browser viewer** — rotate/zoom/pan, model history, dimensions, STL/3MF download, open in your slicer. Runs locally, works offline.
 - **Real files** — export STL, 3MF, OBJ, OFF or CSG (and SVG/DXF for 2D designs) to a folder you choose; save and render `.scad` files with relative `include`/`use`.
 
@@ -94,12 +95,13 @@ Requires Node.js 22, 24 or 26 (LTS), or Bun 1.5.0 or newer. To run it on Bun, us
 | `show_with_model` | Shows other OpenSCAD objects together with the model, such as a phone in its case or a box with its lid and what goes into it, and checks whether they fit. Each can move with the model or be a separate thing on the viewer's table, also several of a kind. |
 | `physics_test` | Puts the model on a simulated table: does it stand, how far can it be tilted, how hard can it be pushed, how does it land when dropped |
 | `stress_test` | Simulates a load on the 3D-printed part: safety factor, bending, sag over days to years, and a picture of the bent part |
-| `stress_setup` | Reads the force test the user set up in the viewer, the last result, and the supported plastics |
+| `stress_setup` | Reads the force test the user set up in the viewer, the last result, and the supported plastics. Also lists the earlier versions of the model and reads the code of one, to go back to it. |
 | `validate` | Fast check for syntax errors, failed `assert()`s and unknown variables |
-| `open_viewer` | Open the interactive 3D viewer in the browser |
+| `open_viewer` | Open the interactive 3D viewer in the browser, also from clients that show the model in the chat |
 | `switch_viewer_tab` | Switch the viewer to its Model, Try it or Stress tab. It never changes tabs on its own. |
 | `save_scad_file` | Save OpenSCAD source to a `.scad` file |
 | `read_scad_file` | Read a `.scad` file |
+| `library_docs` | Looks up BOSL2 offline: usage, arguments and examples of a module, a search by words, or what is in a file |
 | `list_libraries` | Bundled libraries (BOSL2) |
 | `cheatsheet` | OpenSCAD + BOSL2 quick reference (also available as the `openscad://cheatsheet` resource) |
 | `get_version` | Engine, OpenSCAD version, backend and settings |
@@ -125,9 +127,21 @@ Interactive viewer: http://localhost:51386
 
 When the model is made of several solids that are not joined to each other, the response says how many.
 
+In a client that shows the model in the chat, the last line says so and gives the browser viewer's address as well.
+
+## 3D in the Chat
+
+Clients that support [MCP Apps](https://modelcontextprotocol.io/extensions/apps), such as Claude Desktop, VS Code, Cursor and Goose ([which clients do](https://modelcontextprotocol.io/extensions/client-matrix)), show the result of `render`, `render_multiview`, `render_turntable` and `show_with_model` as a 3D model in the conversation:
+
+- **Look around** — rotate (drag), zoom (click, then scroll), pan, edges, wireframe, grid, auto-rotate and full screen, in the client's light or dark theme
+- **No browser window** — the browser viewer stays closed until you ask for it, or press the button in the corner of the view. It has the history, the code, downloads, slicers and the [Physics Lab](#physics-lab).
+- **Old conversations** — models are kept in memory, the last 30 of them. After that, or after a restart, the view shows the picture of the model instead.
+
+There is nothing to set up: the server goes by what the client says it supports. Other clients, Claude Code in the terminal among them, get the browser viewer as before.
+
 ## Live Browser Viewer
 
-On the first render an interactive viewer opens in your browser (set `OPENSCAD_AUTO_OPEN_VIEWER=false` to only print its URL):
+On the first render an interactive viewer opens in your browser, unless the client shows the model in the chat (set `OPENSCAD_AUTO_OPEN_VIEWER=false` to only print its URL):
 
 - **Live updates** — refreshes on every render; your camera position is kept while you iterate
 - **History** — every version, named after the render's `title`
@@ -153,6 +167,8 @@ A rigid-body simulation ([Rapier](https://rapier.rs)) of your model on a wooden 
 - **Push** with a measured force and see at how many newtons it slides or tips
 
 One render is one rigid body here, even when its parts do not touch. To try how things go together, ask the AI for separate objects: it adds them with `show_with_model`, for example a box, its lid and six batteries in one go. A phone in its case moves with the case and adds its weight, while loose objects can be picked up one by one; those without a place of their own are put on a free spot beside the model. **Reset objects** stands everything up again where it started.
+
+With the viewer open in several browsers, they all have the same things on the table: what is added, copied or removed in one shows up in the others. Moving things does not, as each browser runs its own simulation.
 
 Holes and inner corners are slightly filled in for contacts (about 1 mm, more in awkward spots), so playing on the table does not tell you whether two parts fit together. `show_with_model` does: it compares the exact shapes. Friction (0.3 for plastic on wood) and bounciness are typical values, and it does not tell you whether a part survives a fall.
 
@@ -180,7 +196,7 @@ OpenSCAD runs as its official WebAssembly build (a pinned nightly snapshot) with
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `OPENSCAD_OUTPUT_DIR` | Folder for exports and relative `save_scad_file` paths | `~/Downloads` |
-| `OPENSCAD_AUTO_OPEN_VIEWER` | Open the browser viewer on the first render | `true` |
+| `OPENSCAD_AUTO_OPEN_VIEWER` | Open the browser viewer on the first render. Clients that show the model in the chat never open it by themselves. | `true` |
 | `OPENSCAD_TIMEOUT` | Seconds before a single OpenSCAD run is stopped | `120` |
 
 ## Compatibility Notes
@@ -224,7 +240,7 @@ npm run build:mcpb   # Claude Desktop extension bundle
 
 `npm run assets` populates `assets/` (git-ignored): OpenSCAD's WebAssembly build and BOSL2, both downloaded at pinned versions and verified against SHA-256 checksums, DejaVu fonts from the `dejavu-fonts-ttf` package, and the Rapier physics engine from `@dimforge/rapier3d-simd-compat`.
 
-The browser viewer is a Vite + Svelte 5 app in `viewer/` (an npm workspace). `npm run build` bundles it, three.js included, into `dist/viewer-ui`, which the server serves locally.
+The browser viewer is a Vite + Svelte 5 app in `viewer/` (an npm workspace). `npm run build` bundles it, three.js included, into `dist/viewer-ui`, which the server serves locally. The view for the chat is built from the same components into a single file, `dist/inline-view/inline.html`.
 
 ### Dev container
 
@@ -243,11 +259,15 @@ Creating the container runs `npm ci && npm run build`, which needs network to do
 
 ### Releasing
 
-Releases are automated with [release-please](https://github.com/googleapis/release-please). Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `feat!:` …) on `main`; release-please keeps a release PR open with the next version and changelog. Merging it tags the release, publishes to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC, with provenance — no npm token is stored), and attaches `sketchpad-3d.mcpb` to the GitHub release.
+Releases are automated with [release-please](https://github.com/googleapis/release-please). Use [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `feat!:` …) on `main`; release-please keeps a release PR open with the next version and changelog. Merging it tags the release, publishes to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers) (OIDC, with provenance — no npm token is stored), and attaches `sketchpad-3d.mcpb` and its build provenance to the GitHub release.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability and how to check that a download was built from this repository.
 
 ## License
 
-GPL-2.0 (required by the bundled OpenSCAD). Bundled third-party assets keep their own licenses, included alongside them: OpenSCAD's WebAssembly build (GPL, see [openscad/openscad](https://github.com/openscad/openscad)), BOSL2 (BSD-2-Clause), DejaVu fonts (Bitstream Vera / public domain), Rapier (Apache-2.0). The viewer page bundles three.js and Svelte (MIT), Rapier (Apache-2.0), Lucide icons (ISC) and the Jost and IBM Plex Mono fonts (OFL-1.1); their license texts ship in `dist/viewer-ui/THIRD-PARTY-LICENSES.md`.
+GPL-2.0 (required by the bundled OpenSCAD). Bundled third-party assets keep their own licenses, included alongside them: OpenSCAD's WebAssembly build (GPL, see [openscad/openscad](https://github.com/openscad/openscad)), BOSL2 (BSD-2-Clause), DejaVu fonts (Bitstream Vera / public domain), Rapier (Apache-2.0). The viewer page bundles three.js and Svelte (MIT), Rapier (Apache-2.0), Lucide icons (ISC) and the Jost and IBM Plex Mono fonts (OFL-1.1); their license texts ship in `dist/viewer-ui/THIRD-PARTY-LICENSES.md`. Those of the view for the chat are in `dist/inline-view/THIRD-PARTY-LICENSES.md`.
 
 ## Credits
 

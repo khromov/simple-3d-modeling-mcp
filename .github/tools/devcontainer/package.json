@@ -1,0 +1,8 @@
+{
+  "name": "devcontainer-cli",
+  "description": "The CLI that the dev container workflow builds with. The lockfile pins it by hash.",
+  "private": true,
+  "dependencies": {
+    "@devcontainers/cli": "0.90.0"
+  }
+}

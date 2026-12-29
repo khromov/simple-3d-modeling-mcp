@@ -56,7 +56,7 @@ describe("MCP server", () => {
     const { tools } = await session.listTools();
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
     expect(Object.keys(byName).sort()).toEqual(
-      ["cheatsheet", "export", "get_version", "list_libraries", "open_viewer", "physics_test", "read_scad_file", "render", "render_multiview", "render_turntable", "save_scad_file", "show_with_model", "stress_setup", "stress_test", "switch_viewer_tab", "validate"].sort(),
+      ["cheatsheet", "export", "get_version", "library_docs", "list_libraries", "open_viewer", "physics_test", "read_scad_file", "render", "render_multiview", "render_turntable", "save_scad_file", "show_with_model", "stress_setup", "stress_test", "switch_viewer_tab", "validate"].sort(),
     );
     expect(byName.render.title).toBe("Render preview");
     expect(byName.render.annotations?.readOnlyHint).toBe(true);
@@ -81,6 +81,12 @@ describe("MCP server", () => {
     const { contents } = await session.readResource("openscad://cheatsheet");
     expect(contents[0]).toMatchObject({ uri: "openscad://cheatsheet", mimeType: "text/markdown" });
     expect((contents[0] as { text: string }).text).toContain("BOSL2");
+  });
+
+  it("looks up BOSL2", async () => {
+    expect(textOf(await call("library_docs", { query: "threaded_rod" }))).toContain("include <BOSL2/threading.scad>");
+    expect(textOf(await call("library_docs", { query: "worm gear" }))).toContain("- worm_gear() — ");
+    expect((await call("library_docs", { query: " " })).isError).toBe(true);
   });
 
   it("render returns an image, dimensions and echo output, and opens the viewer once", async () => {
