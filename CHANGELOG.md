@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.2.0](https://github.com/khromov/sketchpad-3d-model-mcp/compare/v1.1.1...v1.2.0) (2026-12-29)
+
+
+### Features
+
+* link to the setup guide when the server is started in a terminal ([a500e9a](https://github.com/khromov/sketchpad-3d-model-mcp/commit/a500e9a88c3cfbc5386f7e59a466cbbc7b336084))
+* link to the setup guide when the server is started in a terminal ([dcad1f6](https://github.com/khromov/sketchpad-3d-model-mcp/commit/dcad1f6900e5b1862b2de139b58197495a076afa))
+
+
+### Bug Fixes
+
+* do not say that a version was never tested when its result is no longer kept ([9337c9a](https://github.com/khromov/sketchpad-3d-model-mcp/commit/9337c9a8d20b98a40776b0e86b230ae9efb9d062))
+* show the picture while a view in the chat waits to be seen, and not a spinner ([9122939](https://github.com/khromov/sketchpad-3d-model-mcp/commit/9122939fbc716d18703651c7788f97a8d47b7139))
+* **viewer:** add the right version when the one that was picked could not be shown ([8f399bc](https://github.com/khromov/sketchpad-3d-model-mcp/commit/8f399bc15c8a43c8439242a40cf84ce5f39cf279))
+* **viewer:** draw again when the browser gives the graphics card back ([fd8cae8](https://github.com/khromov/sketchpad-3d-model-mcp/commit/fd8cae89ac35a6e2ebbe3bc97e6c7073a74b6ccb))
+* **viewer:** keep the labels of the setup out of the force test's result ([dc4ade7](https://github.com/khromov/sketchpad-3d-model-mcp/commit/dc4ade7a364060fd4c9d54deb47d7c59f2f34a0d))
+* **viewer:** keep the table on the version that was picked last ([78335aa](https://github.com/khromov/sketchpad-3d-model-mcp/commit/78335aa9ee401276abf89a1459c3af8578f978e8))
+
+
+### Performance Improvements
+
+* draw previews only when something changes, and load them when they are seen ([30f6e69](https://github.com/khromov/sketchpad-3d-model-mcp/commit/30f6e69b0a7717e0b016e535fdc452a08b7149e1))
+* load a model in the chat only once its view has been on screen ([cfc8533](https://github.com/khromov/sketchpad-3d-model-mcp/commit/cfc85334b63fbf82b29332c134225ee4f815faea))
+* **viewer:** draw a frame only when something has changed ([fc1e1d9](https://github.com/khromov/sketchpad-3d-model-mcp/commit/fc1e1d96dfac6482dacce4a65c9727294685e7f4))
+
 ## [1.1.1](https://github.com/khromov/sketchpad-3d-model-mcp/compare/v1.1.0...v1.1.1) (2026-12-29)
 
 
