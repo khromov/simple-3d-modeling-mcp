@@ -123,7 +123,7 @@ ECHO output:
 Interactive viewer: http://localhost:51386
 ```
 
-When the model is made of several solids that do not touch each other, the response says how many.
+When the model is made of several solids that are not joined to each other, the response says how many.
 
 ## Live Browser Viewer
 

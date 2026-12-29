@@ -4,8 +4,9 @@ import { weldVertices, type Mesh } from "./mesh.js";
 const CRUMB = 1e-3;
 
 /**
- * How many pieces a model falls apart into: solids that do not touch each other anywhere, not even at a corner. A
- * cavity inside a solid is no piece of its own, but something loose in that cavity is.
+ * How many pieces a model falls apart into: solids that OpenSCAD did not join and that have no corner in common. They
+ * can still touch: along an edge, or where rounding (0.1 + 0.2 is not 0.3) left faces apart. A cavity inside a solid is
+ * no piece of its own, but something loose in that cavity is.
  */
 export function countSolids(mesh: Mesh): number {
   const count = countShells(mesh);

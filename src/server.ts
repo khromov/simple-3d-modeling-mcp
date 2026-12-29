@@ -213,7 +213,7 @@ function summary(model: Model, cached: boolean, extra: string[] = []): string {
   const log = formatLog({ errors: [], warnings: model.log.warnings, echo: model.log.echo });
   if (log) parts.push(log);
   if (model.solids > 1) {
-    parts.push(`This render has ${model.solids} separate solids that do not touch each other. In the viewer's Try it tab they are one rigid body and move together. If they are meant to be separate things, such as a box and what goes into it, render only the main one and add the others with show_with_model.`);
+    parts.push(`This render has ${model.solids} separate solids that are not joined to each other. In the viewer's Try it tab they are one rigid body and move together. If they are meant to be separate things, such as a box and what goes into it, render only the main one and add the others with show_with_model.`);
   }
   parts.push(...extra.filter(Boolean));
   return parts.join("\n\n");
@@ -769,7 +769,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const lines = built ? [summary(built.model, built.cached)] : [];
       lines.push(version.objects.length > 0 ? `Shown with ${version.title} (v${version.version}):\n${report}` : `Only ${version.title} (v${version.version}) is shown now.`);
       if (moved.length > 0) lines.push(`Beside the model because they have no position and something is in the way where they were drawn: ${moved.map(nameOf).join(", ")}. Pass a position to put one in its place, for example a lid on its box.`);
-      if (clumps.length > 0) lines.push(`Made of solids that do not touch each other, but one body on the table: ${clumps.map((c) => `${nameOf(c.entry)} (${c.solids} solids)`).join(", ")}. Give each solid an entry of its own, or draw one and use count, to let the user pick them up one by one.`);
+      if (clumps.length > 0) lines.push(`Made of solids that are not joined to each other, but one body on the table: ${clumps.map((c) => `${nameOf(c.entry)} (${c.solids} solids)`).join(", ")}. Give each solid an entry of its own, or draw one and use count, to let the user pick them up one by one.`);
       if (viewerUrl) lines.push(`Interactive viewer: ${viewerUrl}`);
       return { content: [image(png), text(lines.join("\n\n"))] };
     }),

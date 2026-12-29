@@ -321,11 +321,15 @@ describe("show_with_model", () => {
 
   it("says when a render has several separate solids, which the table takes as one body", async () => {
     const two = "cube(10); translate([20, 0, 0]) cube(10);";
-    const note = /This render has 2 separate solids that do not touch each other\. .*Try it tab they are one rigid body.*show_with_model/;
+    const note = /This render has 2 separate solids that are not joined to each other\. .*Try it tab they are one rigid body.*show_with_model/;
     expect(textOf(await call("render", { code: two, width: 64, height: 64 }))).toMatch(note);
     expect(textOf(await call("render_multiview", { code: two, width: 128, height: 128 }))).toMatch(note);
     expect(textOf(await call("render_turntable", { code: two, frames: 4, width: 128, height: 128 }))).toMatch(note);
     expect(textOf(await call("show_with_model", { code: two, objects: [], width: 64, height: 64 }))).toMatch(note);
+    // OpenSCAD does not join these, though they touch: along an edge, and but for the rounding of 0.1 + 0.2.
+    for (const code of ["cube(10); translate([10, 10, 2]) cube(5);", "cube([50, 50, 0.3]); translate([20, 20, 0.1 + 0.2]) cube(10);"]) {
+      expect(textOf(await call("render", { code, width: 64, height: 64 }))).toMatch(note);
+    }
     // Touching parts, a cavity and a flat design are one.
     for (const code of ["cube(10); translate([10, 0, 0]) cube(10);", "difference() { cube(10); translate([2, 2, 2]) cube(5); }", "square(10); translate([20, 0]) square(10);"]) {
       expect(textOf(await call("render", { code, width: 64, height: 64 }))).not.toContain("separate solids");
