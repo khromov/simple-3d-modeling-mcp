@@ -32,7 +32,8 @@ A model that is slow, uses a lot of memory or makes OpenSCAD crash is a bug: ple
 Releases after 1.0.1 come with signed build provenance, which shows that a file was built from this repository by its release workflow. For the Claude Desktop extension, use the [GitHub CLI](https://cli.github.com/):
 
 ```bash
-gh attestation verify sketchpad-3d.mcpb --repo khromov/sketchpad-3d-model-mcp
+gh attestation verify sketchpad-3d.mcpb --repo khromov/sketchpad-3d-model-mcp \
+  --signer-workflow khromov/sketchpad-3d-model-mcp/.github/workflows/release.yml
 ```
 
 For the npm package, run `npm audit signatures` in a project that has it installed.
