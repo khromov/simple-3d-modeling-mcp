@@ -56,10 +56,16 @@ describe("the table in several pages of one viewer", () => {
   let session: Session;
   let pages: Page[] = [];
 
+  /**
+   * Not "localhost": where that is 127.0.0.1 first and ::1 second, Node gives each a fraction of a second to connect.
+   * Server and pages share this process, which is busy for longer than that on a slow machine, and the request fails.
+   */
+  const address = () => app.viewer.url!.replace("localhost", "127.0.0.1");
+
   /** Does what the page does with the server's messages (App.svelte, connection.svelte.ts and TableMode.svelte). */
   class Page {
     last: Snapshot = EMPTY;
-    readonly #ws = new WebSocket(app.viewer.url!.replace("http", "ws"), { origin: app.viewer.url! });
+    readonly #ws = new WebSocket(address().replace("http", "ws"), { origin: address() });
     readonly #play = new TablePlay(
       (snapshot) => (this.last = snapshot),
       () => {},
@@ -127,11 +133,9 @@ describe("the table in several pages of one viewer", () => {
     transport = new InMemoryTransport(app.server);
     session = transport.session();
     await session.initialize("2025-06-18", {}, { name: "test", version: "0" });
-    // The page's addresses are relative to the viewer's. A connection for each request: server and pages share this
-    // process, and on a slow machine it is busy for seconds at a time. A kept connection can then be past its time
-    // when it is used again, which Node 24 answers with ECONNRESET.
+    // The page's addresses are relative to the viewer's.
     const { fetch } = globalThis;
-    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => fetch(new URL(path, app.viewer.url!), { ...init, headers: { origin: app.viewer.url!, connection: "close" } }));
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => fetch(new URL(path, address()), { ...init, headers: { origin: address() } }));
   });
   afterEach(() => {
     for (const page of pages) page.close();
