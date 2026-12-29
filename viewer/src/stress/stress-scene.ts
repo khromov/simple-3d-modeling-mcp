@@ -457,6 +457,7 @@ export class StressScene {
       const face = { at: touch, normal: new Vector3(...place.region.normal) };
       this.#labels.push({ ...this.#label(place.label, `${place.kind}${strong ? " strong" : ""}`, labelAt), face });
     }
+    for (const { element } of this.#labels) element.hidden = this.#field !== null; // the result has a label of its own
   }
 
   /** What a click would select. */
