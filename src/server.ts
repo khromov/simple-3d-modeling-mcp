@@ -1025,10 +1025,11 @@ export function createServer(opts: CreateServerOptions): AppServer {
   /** A version's force test: its setup, the same as JSON, and the last result. */
   function describeForceTest(version: ModelVersion, setup: StressSetup): string[] {
     const result = viewer.lab.result(version.version);
+    const none = viewer.lab.resultDropped(version.version) ? "It was tested with this setup, but only the results of the last few versions are kept. Run stress_test again to see it." : "Not tested with this setup yet.";
     return [
       describeSetup(setup),
       `As JSON, for stress_test: ${JSON.stringify(setup)}`,
-      result ? `Last result:\n${describeResult(setup, result.summary, 1).split("\n\n").slice(0, 2).join("\n")}` : "Not tested yet.",
+      result ? `Last result:\n${describeResult(setup, result.summary, 1).split("\n\n").slice(0, 2).join("\n")}` : none,
     ];
   }
 

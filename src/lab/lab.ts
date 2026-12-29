@@ -36,6 +36,8 @@ interface Entry {
   own?: boolean;
   status: StressStatus;
   result?: StressResult;
+  /** There was a result for this setup, but it made room for newer ones. */
+  dropped?: boolean;
   abort?: AbortController;
 }
 
@@ -81,6 +83,7 @@ export class Lab {
     entry.abort?.abort(new UserError("The setup was changed in the viewer while the test was running. Read it with stress_setup, then run the test again."));
     entry.abort = undefined;
     entry.result = undefined;
+    entry.dropped = false;
     if (entry.status.state !== "idle") this.setStatus(version, { state: "idle" });
   }
 
@@ -90,6 +93,11 @@ export class Lab {
 
   result(version: number): StressResult | undefined {
     return this.entries.get(version)?.result;
+  }
+
+  /** Whether a version was tested with its setup, but the result is no longer kept. */
+  resultDropped(version: number): boolean {
+    return this.entries.get(version)?.dropped ?? false;
   }
 
   /**
@@ -115,6 +123,7 @@ export class Lab {
     const abort = new AbortController();
     entry.abort = abort;
     entry.result = undefined;
+    entry.dropped = false;
     this.setStatus(version, { state: "running", progress: 0 });
     let sent = 0;
     try {
@@ -161,6 +170,7 @@ export class Lab {
     const withResult = [...this.entries].filter(([v, e]) => e.result && v !== current).map(([v]) => v).sort((a, b) => a - b);
     for (const version of withResult.slice(0, Math.max(0, withResult.length - (MAX_RESULTS - 1)))) {
       this.entry(version).result = undefined;
+      this.entry(version).dropped = true;
       this.setStatus(version, { state: "idle" });
     }
   }
