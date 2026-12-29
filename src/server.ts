@@ -27,6 +27,7 @@ import { describePrint, describeResult, describeSetup, materialTable } from "./l
 import { changePrint, loadSchema, printSchema, supportSchema } from "./lab/setup.js";
 import type { StressSetup, Vec3 } from "./lab/types.js";
 import { launch } from "./launch.js";
+import { bundledLibraryDocs } from "./library-docs.js";
 import { ModelService, type Model } from "./model-service.js";
 import { bundledLibraries, bundledLibraryVersion, PACKAGE_NAME, PACKAGE_VERSION } from "./paths.js";
 import { PhysicsService } from "./physics/physics-service.js";
@@ -339,7 +340,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
     // Looking at or testing the same model again without a title must not rename it.
     const latest = viewer.state.latest;
     const known = latest?.key === model.key ? latest.title : defaultTitle(src);
-    return viewer.pushModel({ mesh: model.mesh, stats: model.stats, is2D: model.is2D, title: title?.trim() || known, key: model.key, source });
+    return viewer.pushModel({ mesh: model.mesh, stats: model.stats, is2D: model.is2D, title: title?.trim() || known, key: model.key, source, path: src.path });
   }
 
   /** Starts the viewer, and opens it in the browser the first time. */
@@ -850,26 +851,74 @@ export function createServer(opts: CreateServerOptions): AppServer {
 
   // -- stress_setup -----------------------------------------------------------
 
+  /** The versions the viewer still has, newest first, for the AI to pick one from. */
+  function describeHistory(): string {
+    const focused = viewer.focused, latest = viewer.state.latest;
+    const lines = [...viewer.state.versions].reverse().map((v) => {
+      const notes = [v === latest ? "newest" : "", v === focused ? "the one the user is looking at" : ""].filter(Boolean);
+      return `- v${v.version} ${v.title}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
+    });
+    return `History (pass \`version\` to read the code of one):\n${lines.join("\n")}`;
+  }
+
+  /** A version's force test: its setup, the same as JSON, and the last result. */
+  function describeForceTest(version: ModelVersion, setup: StressSetup): string[] {
+    const result = viewer.lab.result(version.version);
+    return [
+      describeSetup(setup),
+      `As JSON, for stress_test: ${JSON.stringify(setup)}`,
+      result ? `Last result:\n${describeResult(setup, result.summary, 1).split("\n\n").slice(0, 2).join("\n")}` : "Not tested yet.",
+    ];
+  }
+
+  /** One version from the history, with the code to go back to it. */
+  function readVersion(number: number): ToolResult {
+    const { versions } = viewer.state;
+    if (versions.length === 0) throw new UserError("There is no model yet. Render one first.");
+    const version = viewer.state.getVersion(number);
+    if (!version) throw new UserError(`There is no version ${number} in the history, which has v${versions[0].version} to v${versions.at(-1)!.version}. Call stress_setup without \`version\` for their names.`);
+
+    const { source, path, objects } = version;
+    const parts = [`Model: ${version.title} (v${version.version})\n${formatStats(version.stats, { is2D: version.is2D })}`];
+    if (objects.length > 0) parts.push(`Shown with it: ${objects.map((o) => o.name).join(", ")}`);
+    if (!version.is2D) {
+      // Not setup(): that would give a version nobody tested the setup of a later one, and say it was its own.
+      const setup = viewer.lab.existingSetup(version.version);
+      parts.push(...(setup ? describeForceTest(version, setup) : ["No force test was set up for this version."]));
+    }
+    if (!source) return { content: [text([...parts, "Its code was not kept."].join("\n\n"))] };
+    if (source.params) parts.push(`Rendered with these \`params\`: ${source.params.join("; ")}`);
+    if (path) parts.push(`Rendered from the file ${path}, which may have changed since.`);
+    const size = Buffer.byteLength(source.code);
+    if (size > MAX_INLINE_BYTES) return { content: [text([...parts, `Its code is too large to return (${size} bytes).`].join("\n\n"))] };
+    if (path) parts.push("Files that it includes or imports are not part of the code below, and their relative paths only work from its folder. If it has any, save the code as a new file in that folder and render that with `file`.");
+    parts.push("To go back to this version, render its code again. The code:");
+    // On its own, so that it can be used as it is.
+    return { content: [text(parts.join("\n\n")), text(source.code)] };
+  }
+
   server.tool(
     {
       name: "stress_setup",
-      title: "Read the force test setup",
+      title: "Read the force test setup and earlier versions",
       description:
-        "Read the force test as it stands in the viewer: the faces the user clicked to hold or load, the print settings and the last result. Also lists the supported plastics and their properties. Use it before stress_test when the user set something up themselves.",
+        "Read what is in the viewer. Without `version`: the force test of the model the user is looking at (the faces they clicked to hold or load, the print settings and the last result), the supported plastics and their properties, and the list of earlier versions. Use it before stress_test when the user set something up themselves. With `version`: that version's OpenSCAD code, size and force test, e.g. to go back to it or to see what changed.",
+      // Clients may leave out the arguments of a tool that needs none, which an object alone would refuse.
+      schema: z.preprocess(
+        (args: { version?: number }) => args ?? {},
+        z.object({ version: z.number().int().min(1).optional().describe("Number of a version in the viewer's history, e.g. 3 for v3") }),
+      ),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    handle(async () => {
+    handle(async ({ version }) => {
+      if (version !== undefined) return readVersion(version);
       const latest = viewer.focused;
       const parts: string[] = [];
       if (latest) {
-        const setup = viewer.lab.setup(latest.version);
-        const result = viewer.lab.result(latest.version);
-        parts.push(
-          `Model: ${latest.title} (v${latest.version})\n${describeSetup(setup)}`,
-          `As JSON, for stress_test: ${JSON.stringify(setup)}`,
-          result ? `Last result:\n${describeResult(setup, result.summary, 1).split("\n\n").slice(0, 2).join("\n")}` : "Not tested yet.",
-        );
+        const [setup, ...rest] = describeForceTest(latest, viewer.lab.setup(latest.version));
+        parts.push(`Model: ${latest.title} (v${latest.version})\n${setup}`, ...rest);
         if (!viewer.lab.hasEditedSetup) parts.push("Nobody has changed the setup yet: these are the defaults.");
+        parts.push(describeHistory());
       } else {
         parts.push("No model yet. Render one first.");
       }
@@ -965,6 +1014,23 @@ export function createServer(opts: CreateServerOptions): AppServer {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => ({ content: [text(OPENSCAD_CHEATSHEET)] }),
+  );
+
+  // -- library_docs -----------------------------------------------------------
+
+  server.tool(
+    {
+      name: "library_docs",
+      title: "Look up BOSL2",
+      description:
+        "Look up the bundled BOSL2 library in its own documentation, which matches the bundled version. A name such as threaded_rod or cuboid gives its usage, arguments, examples and the include lines it needs; so does a term its text refers to, such as \"Specifying Edges\". Other words search the library, e.g. \"snap fit\" or \"worm gear\". A file name such as gears.scad lists what is in it, and BOSL2 lists the files. Check here before using a BOSL2 module you don't know by heart.",
+      schema: z.object({
+        query: z.string().trim().min(1).max(100).describe('A name, words to search for, or a file name, e.g. "threaded_rod"'),
+        examples: z.boolean().optional().describe("Include every example, which can be long (default false: the first ones)"),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    handle(async ({ query, examples }) => ({ content: [text(bundledLibraryDocs().lookup(query, { examples }))] })),
   );
 
   // -- list_libraries ---------------------------------------------------------

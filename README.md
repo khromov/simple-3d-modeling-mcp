@@ -29,7 +29,7 @@ Published on npm as `sketchpad-3d-model-mcp` (formerly `@khromov/simple-3d-model
 - **Will it hold?** — simulate a load on the printed part: where it bends, whether it breaks, and how much it sags after months or years. Knows PLA, PETG, ABS, ASA, PC and nylon, walls, infill and print direction.
 - **Will it stand?** — put the model on a simulated wooden table to see if it stands, tips, slides or falls. Play with it by hand, together with a phone, a mug, a book or a 1 kg weight.
 - **Does it fit?** — the AI can put other objects with your model, like a phone inside the case it designs, and measures whether they collide.
-- **BOSL2 and `text()`** — `include <BOSL2/std.scad>` and `text("…")` work out of the box.
+- **BOSL2 and `text()`** — `include <BOSL2/std.scad>` and `text("…")` work out of the box, and the AI can look up every BOSL2 module offline.
 - **Live browser viewer** — rotate/zoom/pan, model history, dimensions, STL/3MF download, open in your slicer. Runs locally, works offline.
 - **Real files** — export STL, 3MF, OBJ, OFF or CSG (and SVG/DXF for 2D designs) to a folder you choose; save and render `.scad` files with relative `include`/`use`.
 
@@ -94,12 +94,13 @@ Requires Node.js 22, 24 or 26 (LTS), or Bun 1.5.0 or newer. To run it on Bun, us
 | `show_with_model` | Shows other OpenSCAD objects together with the model, such as a phone in its case, and checks whether they fit and can go on the viewer's table |
 | `physics_test` | Puts the model on a simulated table: does it stand, how far can it be tilted, how hard can it be pushed, how does it land when dropped |
 | `stress_test` | Simulates a load on the 3D-printed part: safety factor, bending, sag over days to years, and a picture of the bent part |
-| `stress_setup` | Reads the force test the user set up in the viewer, the last result, and the supported plastics |
+| `stress_setup` | Reads the force test the user set up in the viewer, the last result, and the supported plastics. Also lists the earlier versions of the model and reads the code of one, to go back to it. |
 | `validate` | Fast check for syntax errors, failed `assert()`s and unknown variables |
 | `open_viewer` | Open the interactive 3D viewer in the browser |
 | `switch_viewer_tab` | Switch the viewer to its Model, Try it or Stress tab. It never changes tabs on its own. |
 | `save_scad_file` | Save OpenSCAD source to a `.scad` file |
 | `read_scad_file` | Read a `.scad` file |
+| `library_docs` | Looks up BOSL2 offline: usage, arguments and examples of a module, a search by words, or what is in a file |
 | `list_libraries` | Bundled libraries (BOSL2) |
 | `cheatsheet` | OpenSCAD + BOSL2 quick reference (also available as the `openscad://cheatsheet` resource) |
 | `get_version` | Engine, OpenSCAD version, backend and settings |
