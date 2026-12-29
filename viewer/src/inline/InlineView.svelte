@@ -81,10 +81,10 @@
       problem = "Shown as a picture: this client cannot load the 3D model.";
       return;
     }
-    await seen;
-    if (result !== next) return;
     const patience = setTimeout(() => (slow = true), PATIENCE_MS);
     try {
+      await seen;
+      if (result !== next) return;
       const loaded = await loadMeshes(host, preview);
       if (result === next) meshes = loaded;
     } catch (e) {
