@@ -138,6 +138,8 @@ export class ViewerScene {
     this.#controls.addEventListener("change", () => (this.#dirty = true)); // the camera moved, by hand or by itself
     // Middle-drag pans, like right-drag (the scroll wheel already zooms), as in most CAD tools.
     this.#controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN };
+    // The browser can take the graphics card away for a moment, and gives back an empty canvas.
+    this.#renderer.domElement.addEventListener("webglcontextrestored", () => (this.#dirty = true));
     // Keep the browser's middle-click autoscroll from starting as well.
     this.#renderer.domElement.addEventListener("mousedown", (e) => {
       if (e.button === 1) e.preventDefault();

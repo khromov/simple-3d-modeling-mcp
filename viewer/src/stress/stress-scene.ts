@@ -304,6 +304,8 @@ export class StressScene {
     this.#controls.enableDamping = true;
     this.#controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN };
     this.#controls.addEventListener("change", () => (this.#dirty = true)); // the camera moved
+    // The browser can take the graphics card away for a moment, and gives back an empty canvas.
+    canvas.addEventListener("webglcontextrestored", () => (this.#dirty = true));
     canvas.addEventListener("mousedown", (e) => {
       if (e.button === 1) e.preventDefault(); // no autoscroll
     });
