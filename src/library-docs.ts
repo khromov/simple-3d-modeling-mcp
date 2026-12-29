@@ -207,8 +207,8 @@ export class LibraryDocs {
     if (words.length === 0) return this.listFiles();
 
     this.index ??= this.entries.map((entry) => ({ entry, texts: searchText(entry) }));
-    // From the start of a word, so that "how" does not find "show". "gears" also finds "gear".
-    const patterns = words.map((w) => new RegExp(`(?<![a-z0-9])${w.length > 3 ? w.replace(/s$/, "") : w}`));
+    // From the start of a word, so that "how" does not find "show". "gears" also finds "gear", but "boss" not "bosl".
+    const patterns = words.map((w) => new RegExp(`(?<![a-z0-9])${w.length > 3 ? w.replace(/(?<![isu])s$/, "") : w}`));
     const found = this.index.map(({ entry, texts }) => ({ entry, worths: patterns.map((p) => texts.find(({ text }) => p.test(text))?.worth ?? 0) }));
     // A word that is in most entries ("shape", "point") says less about what is wanted than a rare one.
     const rarity = words.map((_, i) => Math.log((found.length + 1) / (found.filter((f) => f.worths[i] > 0).length + 1)));
@@ -218,9 +218,12 @@ export class LibraryDocs {
     if (hits.length === 0) return `Nothing in ${LIBRARY} matches "${query}". Try other words, or "${LIBRARY}" for a list of its files.`;
 
     const complete = hits.filter((h) => h.all);
-    const best = (complete.length > 0 ? complete : hits).sort((a, b) => b.score - a.score || a.entry.name.length - b.entry.name.length);
+    // The only entry with all the words can be about something else: "M3 screw" is in knuckle_hinge(), but
+    // screw() has the M3 only in its examples. So what scores higher than all of those is listed too, after them.
+    const least = Math.max(0, ...complete.map((h) => h.score));
+    const best = hits.filter((h) => h.all || h.score > least).sort((a, b) => Number(b.all) - Number(a.all) || b.score - a.score || a.entry.name.length - b.entry.name.length);
     const lines = [
-      `Nothing in ${LIBRARY} is called "${query}". ${complete.length > 0 ? "Matches" : "Nothing matches all of the words either. Closest"}, best first:`,
+      `${LIBRARY}'s documentation has no entry called "${query}". ${complete.length > 0 ? "Matches" : "Nothing matches all of the words either. Closest"}, best first:`,
       best.slice(0, MAX_RESULTS).map((h) => listEntry(h.entry, true)).join("\n"),
     ];
     if (best.length > MAX_RESULTS) lines.push(`(${best.length - MAX_RESULTS} more. Add a word to narrow it down.)`);

@@ -182,6 +182,11 @@ describe("the bundled BOSL2", () => {
     expect(search("snap fit")).toEqual(expect.arrayContaining(["rabbit_clip", "snap_pin"]));
     // The words of the question are not what is looked for: "how" is not "show_anchors".
     expect(search("how do I make a worm gear")).toEqual(search("worm gear"));
+    // Only knuckle_hinge() has both words outside of its examples, but it is not what is looked for.
+    expect(search("M3 screw")).toEqual(expect.arrayContaining(["knuckle_hinge", "screw", "screw_hole"]));
+    expect(search("press fit")).toContain("rabbit_clip");
+    expect(search("screw boss")).toContain("screw_hole");
+    expect(docs.lookup("boss")).not.toContain("bosl_version"); // the "s" is not a plural
     expect(docs.lookup("gear")).toMatch(/\(\d+ more\. Add a word to narrow it down\.\)/);
     expect(docs.lookup("xyzzy")).toContain('Nothing in BOSL2 matches "xyzzy"');
   });
