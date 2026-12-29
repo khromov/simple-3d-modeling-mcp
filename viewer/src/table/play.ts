@@ -162,7 +162,8 @@ export class TablePlay {
   #print: Print | null = null;
   #printTurn = 0;
   #followTurn = 0;
-  #current: { version: number; title: string; revision: number } | null = null;
+  /** The version on show; its data comes with what it holds. */
+  #current: { version: number; title: string; revision: number; data: VersionData } | null = null;
   /** Objects shown with the model that are not held by it. The key of their data is their looseKey(). */
   #loose: { name: string; data: VersionData; mass: MassProperties }[] = [];
   /** What is on the table in every page. This one catches up with arrange(). */
@@ -287,7 +288,7 @@ export class TablePlay {
         if (fell) this.#putBack(t);
         else this.#putDown(t, rotation, [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2], Math.max(0, min[2]) + 0.5);
       }
-      this.#current = { version, title, revision };
+      this.#current = { version, title, revision, data };
       this.#ratios.set(version, { name: `v${version}`, ratio: data.shape.volumeRatio });
       // Every time, not only when the objects changed: a new version that takes them over has copies of its own to weigh.
       let h = 0, l = 0;
@@ -313,12 +314,12 @@ export class TablePlay {
       const world = await this.#ready;
       const versions = [...new Set(this.#things.flatMap((t) => t.version ?? []))];
       // One by one: the server forgets old versions, and their copies must not hold up the others.
-      const loaded = new Map<number, { data: VersionData; mass: MassProperties }>();
+      const masses = new Map<number, MassProperties>();
       const kept: number[] = [];
       await Promise.all(
         versions.map(async (v) => {
           try {
-            loaded.set(v, { data: await this.#version(v), mass: await this.#mass(v) });
+            masses.set(v, await this.#mass(v));
           } catch {
             kept.push(v);
           }
@@ -329,13 +330,11 @@ export class TablePlay {
       if (this.#closed || turn !== this.#printTurn) return;
       for (const { put, mass } of weighed) put(mass);
       for (const t of this.#things) {
-        const loose = t.kind === "object" ? this.#loose.find((o) => o.data === t.data) : undefined;
-        if (loose) loaded.set(-t.id, { data: loose.data, mass: loose.mass });
-        const l = loose ? loaded.get(-t.id) : t.version === undefined ? undefined : loaded.get(t.version);
-        if (!l) continue;
+        const mass = t.kind === "object" ? this.#loose.find((o) => o.data === t.data)?.mass : t.version === undefined ? undefined : masses.get(t.version);
+        if (!mass) continue;
         const pose = world.pose(t.body), { linear, angular } = world.velocity(t.body);
         // Its own shape: a bare copy from the history is the same version as the one on show, without what that holds.
-        this.#rebody(t, t.data ?? l.data, l.mass);
+        this.#rebody(t, t.data!, mass);
         world.setPose(t.body, pose);
         world.setVelocity(t.body, linear, angular);
       }
@@ -407,7 +406,7 @@ export class TablePlay {
     const base = { key: item.id, onShow: isOnShow(item), name: this.#nameOf(item) };
     if (item.kind === "model") {
       const version = item.version ?? this.#current!.version;
-      const [data] = await Promise.all([this.#version(version), this.#mass(version)]);
+      const [data] = await Promise.all([isOnShow(item) ? this.#current!.data : this.#version(version), this.#mass(version)]);
       const mass = await this.#massNow(version);
       if (this.#closed || !valid()) return;
       thing = this.#place({ ...base, kind: "model", version }, data, mass);
@@ -862,8 +861,7 @@ export class TablePlay {
     // What it is built with: alone it is the same on show as from the history, and its shape need not be worked out twice.
     const key = shown && shown.held.length > 0 ? shown.key : `${version}`;
     const known = this.#versions.get(version);
-    // A copy from the history was built without the things the version holds: on show it needs them.
-    if (known && (!shown || known.key === key)) return known.data;
+    if (known?.key === key) return known.data;
     const data = (async () => {
       const mesh = shown?.mesh ?? (await fetchMesh(version)), held = shown?.held ?? [];
       const shapes = await Promise.all([mesh, ...held.map((o) => o.mesh)].map((m) => this.#shapes.build(m.positions)));

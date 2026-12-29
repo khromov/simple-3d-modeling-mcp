@@ -334,5 +334,32 @@ describe("the table of the Try it tab", () => {
       play.addObject("mug");
       expect(names(await settled())).toEqual(["Mug"]);
     });
+
+    it("keeps a bare copy bare and the model with what it holds, whatever was loaded when", async () => {
+      const phone = [object("Phone", lidMesh, true, 0.185)];
+      const holds = (s: Snapshot) => s.things.map((t) => t.holds);
+      await play.follow(shown(1), print());
+      play.addCopy(2);
+      await settled();
+      // Something else changes while the version is on its way to the table.
+      let arrive!: () => void;
+      const way = new Promise<void>((resolve) => (arrive = resolve));
+      vi.mocked(getMass).mockImplementation(async (version, settings) => (await way, printed(meshes[version], settings)));
+      const following = play.follow(shown(2, phone, 1), print(100));
+      play.addObject("mug");
+      await settled();
+      arrive();
+      await following;
+      await settled();
+      expect(holds(last)).toEqual([["Phone"], [], []]);
+      // A page that opens now has v2 with the phone from the start.
+      const second = openPage((snapshot) => (other = snapshot));
+      await second.follow(shown(2, phone, 1), print(100));
+      await settled();
+      expect(holds(other)).toEqual(holds(last));
+      play.startOver();
+      await settled();
+      expect([holds(last), holds(other)]).toEqual([[["Phone"]], [["Phone"]]]);
+    });
   });
 });
