@@ -396,9 +396,15 @@ async function mainSession(s, rec, { browser }) {
 const inlineView = { preview: undefined };
 
 /** The view can talk to another copy of the server than the one that made the model. */
-async function otherProcessSession(s, rec) {
+async function otherProcessSession(s, rec, { browser }) {
   rec("initialize", await s.request(1, ...init("2025-11-25", { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } })));
   rec("tools/call read_preview_mesh: made by another process", await s.request(2, "tools/call", { name: "read_preview_mesh", arguments: { preview: inlineView.preview, offset: 0 } }), "result");
+  if (!browser) return []; // it would open a real browser
+  // The process that made the model has ended, so this one opens its own viewer.
+  const opened = await s.request(3, "tools/call", { name: "open_preview_viewer", arguments: { viewer: "http://localhost:1" } });
+  rec("tools/call open_preview_viewer", opened);
+  const url = await browser.openedUrl(), reply = opened.receive.find((m) => m.id === 3)?.result?.content?.[0].text;
+  return url && reply?.includes(url) ? [] : [`open_preview_viewer opened "${url}" in the browser, but replied "${reply}"`];
 }
 
 async function inlineViewSession(s, rec) {
@@ -427,7 +433,6 @@ async function main() {
   const tempDir = mkdtempSync(join(tmpdir(), "mcp-traffic-"));
   const outDir = join(tempDir, "out");
   mkdirSync(outDir);
-  const browser = CAN_FAKE_BROWSER ? fakeBrowser(tempDir) : undefined;
   const normalize = makeNormalizer(outDir);
   const problems = [];
   const transcript = { entry, problems, sessions: [] };
@@ -444,6 +449,7 @@ async function main() {
 
   /** Runs one session; returns false if it had to be aborted (no point starting more). */
   const run = async (name, scenario) => {
+    const browser = CAN_FAKE_BROWSER ? fakeBrowser(mkdtempSync(join(tempDir, "browser-"))) : undefined; // sessions run at the same time
     const s = startSession(outDir, browser);
     const exchanges = [];
     // "<OUT>" in arguments is a placeholder for the temp folder
