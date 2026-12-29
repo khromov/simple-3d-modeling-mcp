@@ -15,12 +15,15 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { platform, tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
+import { z } from "zod";
 import { StressService } from "../fea/stress-service.js";
 import { isDefaultColor } from "../geometry/mesh.js";
 import { Lab } from "../lab/lab.js";
 import { massOf, type PlacedObject } from "../lab/objects.js";
 import { launch } from "../launch.js";
 import { VIEWER_UI_DIR } from "../paths.js";
+import { EVERYDAY_OBJECTS, type ObjectKind } from "../physics/objects.js";
+import { changeTable, LOOSE_KEY, NEW_TABLE, withModel, withNewObjects, withoutVersions, type TableContents } from "../physics/table-contents.js";
 import { write3mf, writeBinaryStl } from "../geometry/writers.js";
 import { handleLab } from "./lab-routes.js";
 import { ViewerState, type AddVersionInput, type ModelVersion } from "./viewer-state.js";
@@ -140,6 +143,21 @@ async function listUiFiles(dir: string, prefix = ""): Promise<Map<string, string
   return files;
 }
 
+const itemId = z.string().min(1).max(40);
+/** What a page may do to the table: TableChange in src/physics/table-contents.ts. */
+const tableChangeSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("add"),
+    item: z.discriminatedUnion("kind", [
+      z.object({ id: itemId, kind: z.enum(Object.keys(EVERYDAY_OBJECTS) as [ObjectKind, ...ObjectKind[]]) }),
+      z.object({ id: itemId, kind: z.literal("model"), version: z.number().int().nullable() }),
+      z.object({ id: itemId, kind: z.literal("object"), of: z.string().regex(LOOSE_KEY) }),
+    ]),
+  }),
+  z.object({ type: z.literal("remove"), id: itemId }),
+  z.object({ type: z.literal("clear") }),
+]);
+
 /** The tabs of the page; "table" is labelled Try it. */
 export type ViewerTab = "model" | "table" | "stress";
 
@@ -165,6 +183,9 @@ export class ViewerServer {
   private readonly _uiCache = new Map<string, Buffer>();
   /** The version a page asked for last; undefined while pages follow the newest. */
   private _selected: number | undefined;
+  /** The AI put objects around the selected version: pages that open start there and not at the newest, which lacks them. */
+  private _selectedHasObjects = false;
+  private _table: TableContents = NEW_TABLE;
   /** A tab asked for while no page was connected; the next page to connect starts there. */
   private _pendingTab: ViewerTab | undefined;
   /** Where files for a slicer go: a folder of this server alone, made on first use. */
@@ -403,9 +424,27 @@ export class ViewerServer {
     });
   }
 
+  /** What is on the table of the Try it tab, in every page. */
+  get table(): TableContents {
+    return this._table;
+  }
+
+  private setTable(contents: TableContents): void {
+    if (contents === this._table) return;
+    this._table = contents;
+    this.broadcast(this.tableMessage());
+  }
+
+  private tableMessage(): string {
+    return JSON.stringify({ type: "table", contents: this._table });
+  }
+
   /** Replaces the objects shown with a version and tells connected viewers. */
   setObjects(entry: ModelVersion, objects: PlacedObject[]): void {
     this.state.setObjects(entry, objects);
+    this._selected = entry.version; // pages go to this version
+    this._selectedHasObjects = objects.length > 0;
+    this.setTable(withModel(withNewObjects(this._table))); // what the model holds shows only with the model
     this.broadcast(this.updateMessage(entry));
   }
 
@@ -414,11 +453,10 @@ export class ViewerServer {
     ws.on("close", () => this._clients.delete(ws));
     ws.on("error", () => this._clients.delete(ws));
     ws.send(JSON.stringify({ type: "model-history", versions: this.state.getHistory() }));
-    const latest = this.state.latest;
-    if (latest) {
-      this._selected = undefined; // a page that opens or reloads starts at the newest version
-      this.sendModel(ws, latest);
-    }
+    ws.send(this.tableMessage());
+    if (!this._selectedHasObjects) this._selected = undefined; // a page that opens or reloads starts at the newest version
+    const { focused } = this;
+    if (focused) this.sendModel(ws, focused);
     if (this._pendingTab) {
       ws.send(JSON.stringify({ type: "show-mode", mode: this._pendingTab }));
       this._pendingTab = undefined;
@@ -429,9 +467,14 @@ export class ViewerServer {
         if (msg.type === "request-model" && typeof msg.version === "number") {
           const model = this.state.getVersion(msg.version);
           if (model) {
+            if (model.version !== this._selected) this._selectedHasObjects = false;
             this._selected = model.version;
+            this.setTable(withModel(this._table));
             this.sendModel(ws, model);
           }
+        } else if (msg.type === "table-change") {
+          const change = tableChangeSchema.parse(msg.change);
+          this.setTable(withoutVersions(changeTable(this._table, change), (v) => this.state.getVersion(v) !== undefined));
         }
       } catch {
         // ignore malformed messages
@@ -453,7 +496,11 @@ export class ViewerServer {
     const { entry, added } = this.state.addVersion(input);
     const msg = this.updateMessage(entry);
     if (added || input.title) {
+      const table = withoutVersions(this._table, (v) => this.state.getVersion(v) !== undefined);
+      const jumps = added || (this._selected !== undefined && this._selected !== entry.version);
+      this.setTable(jumps ? withModel(table) : table); // the same version again, or a new name for it, puts nothing back
       this._selected = undefined; // pages jump to this version
+      this._selectedHasObjects = false;
       // The oldest version made room for this one: pages must not go on listing it.
       if (oldest && this.state.versions[0] !== oldest) this.broadcast(JSON.stringify({ type: "model-history", versions: this.state.getHistory() }));
       this.broadcast(msg);

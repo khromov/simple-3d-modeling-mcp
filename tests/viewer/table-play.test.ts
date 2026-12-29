@@ -9,6 +9,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { Mesh } from "../../src/geometry/mesh.js";
 import { DEFAULT_PRINT } from "../../src/lab/materials.js";
 import type { MassProperties, PrintSettings } from "../../src/lab/types.js";
+import type { Pose } from "../../src/physics/world.js";
+import { changeTable, NEW_TABLE, withNewObjects, type TableContents } from "../../src/physics/table-contents.js";
 import { encodeViewerMesh } from "../../src/viewer/viewer-server.js";
 import { getMass, getObjectMass } from "../../viewer/src/lib/api.js";
 import { decodeViewerMesh, type ViewerMesh } from "../../viewer/src/lib/mesh.js";
@@ -17,14 +19,21 @@ import { TablePlay, type Print, type Shown, type Snapshot } from "../../viewer/s
 import { box } from "../helpers/meshes.js";
 import { solidMass } from "../physics/shapes.js";
 
-/** The page's frame loop, which the stage drives: run by hand here. Returns whether anything moved. */
-const stage = vi.hoisted(() => ({ frame: (_seconds: number): boolean => false }));
+const stage = vi.hoisted(() => ({
+  /** The page's frame loop, which the stage drives: run by hand here. Returns whether anything moved. */
+  frame: (_seconds: number): boolean => false,
+  /** Where things were drawn last, in the page that was opened last. */
+  poses: new Map<number, Pose>(),
+  resets: 0,
+}));
 
 vi.mock("../../viewer/src/table/stage.js", () => ({
   TableStage: class {
     constructor(_table: unknown, frame: (seconds: number) => boolean) {
       stage.frame = frame;
+      this.poses = stage.poses = new Map();
     }
+    poses: Map<number, Pose>;
     canvas = { style: {}, addEventListener() {}, setPointerCapture() {}, ownerDocument: { addEventListener() {} } };
     view = [0, 1, 0];
     target = [0, 0];
@@ -32,13 +41,17 @@ vi.mock("../../viewer/src/table/stage.js", () => ({
     addModel() {}
     addObject() {}
     remove() {}
-    setPose() {}
+    setPose(id: number, pose: Pose) {
+      this.poses.set(id, pose);
+    }
     invalidate() {}
     setThread() {}
     setArrow() {}
     setRing() {}
     frame() {}
-    resetView() {}
+    resetView() {
+      stage.resets++;
+    }
     dispose() {}
     pick() {
       return null;
@@ -98,8 +111,23 @@ const shown = (version: number, objects: ShownObject[] = [], revision = 0): Show
 describe("the table of the Try it tab", () => {
   let play: TablePlay;
   let last: Snapshot;
-  /** Lets the snapshot that is queued after every change arrive. */
+  /** The server's part: every change comes back to all pages, which then arrange their tables. */
+  let contents: TableContents;
+  let pages: TablePlay[];
+  let arranging: Promise<unknown>;
+  const tell = (next: TableContents) => {
+    contents = next;
+    arranging = Promise.all([arranging, ...pages.map((page) => page.arrange(next))]);
+  };
+  const openPage = (emit: (snapshot: Snapshot) => void) => {
+    const page = new TablePlay(emit, () => {}, (change) => tell(changeTable(contents, change)), (version) => `v${version}`);
+    pages.push(page);
+    void page.arrange(contents);
+    return page;
+  };
+  /** Lets the table follow, and the snapshot that is queued after every change arrive. */
   const settled = async () => {
+    await arranging;
     await new Promise((resolve) => setTimeout(resolve, 0));
     return last;
   };
@@ -115,10 +143,13 @@ describe("the table of the Try it tab", () => {
       const bytes = encodeViewerMesh({ mesh: meshes[Number(/^\/mesh\/(\d+)$/.exec(path)![1])] });
       return { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
     });
-    play = new TablePlay((snapshot) => (last = snapshot), () => {});
+    contents = NEW_TABLE;
+    pages = [];
+    arranging = Promise.resolve();
+    play = openPage((snapshot) => (last = snapshot));
   });
   afterEach(() => {
-    play.dispose();
+    for (const page of pages) page.dispose();
     vi.unstubAllGlobals();
   });
 
@@ -167,7 +198,7 @@ describe("the table of the Try it tab", () => {
     const phone = object("Phone", lidMesh, true, 0.185);
     await play.follow(shown(1, [phone], 1), print());
     // From the history: versions come alone there.
-    await play.addCopy(2, "v2");
+    play.addCopy(2);
     expect((await things()).map((t) => t.holds)).toEqual([["Phone"], []]);
     await play.follow(shown(2, [phone], 1), print());
     const held = (await things()).find((t) => t.holds.length > 0);
@@ -180,7 +211,8 @@ describe("the table of the Try it tab", () => {
 
   it("does not work out the shape again for a version that holds nothing and was on the table as a copy", async () => {
     await play.follow(shown(1), print());
-    await play.addCopy(2, "v2");
+    play.addCopy(2);
+    await settled();
     const before = shapes.built;
     await play.follow(shown(2), print());
     expect(shapes.built).toBe(before);
@@ -213,5 +245,210 @@ describe("the table of the Try it tab", () => {
     await play.follow(shown(1, [object("Coin", coinMesh, false, 0.007)], 3), print());
     expect((await settled()).problem).toBeNull();
     expect((await things()).map((t) => t.name)).toEqual(["v1", "Coin"]);
+  });
+
+  describe("shared by several pages", () => {
+    let other: Snapshot;
+    const names = (snapshot: Snapshot) => snapshot.things.map((t) => (t.version === undefined ? t.name : `v${t.version}`)).sort();
+    const coins = [object("Coin", coinMesh, false, 0.007), object("Pin", box([90, 0, 0], [95, 5, 5]), false, 0.001)];
+
+    it("puts what one page adds on the table in all of them, and in one that opens later", async () => {
+      const second = openPage((snapshot) => (other = snapshot));
+      await Promise.all([play.follow(shown(1), print()), second.follow(shown(1), print())]);
+      play.addObject("mug");
+      play.addCopy(2);
+      second.addObject("phone");
+      await settled();
+      expect(names(last)).toEqual(["Mug", "Phone", "v1", "v2"]);
+      expect(names(other)).toEqual(names(last));
+      let later!: Snapshot;
+      const third = openPage((snapshot) => (later = snapshot));
+      await third.follow(shown(1), print());
+      await settled();
+      expect(names(later)).toEqual(names(last));
+      // Each page selects what was added in it, and leaves the choice alone otherwise.
+      const chosen = (s: Snapshot) => s.things.find((t) => t.id === s.selected)?.name;
+      expect([chosen(last), chosen(other), chosen(later)]).toEqual(["v2", "Phone", "v1"]);
+    });
+
+    it("takes things off, copies and clears in every page", async () => {
+      const second = openPage((snapshot) => (other = snapshot));
+      await Promise.all([play.follow(shown(1, coins, 1), print()), second.follow(shown(1, coins, 1), print())]);
+      await settled();
+      expect(names(other)).toEqual(["Coin", "Pin", "v1"]);
+      const id = (s: Snapshot, name: string) => s.things.find((t) => t.name === name)!.id;
+      play.duplicate(id(last, "Coin"));
+      second.remove(id(other, "Pin"));
+      await settled();
+      expect(names(last)).toEqual(["Coin", "Coin", "v1"]);
+      expect(names(other)).toEqual(names(last));
+      // What was taken off stays off when the next version keeps the objects.
+      await Promise.all([play.follow(shown(2, coins, 1), print()), second.follow(shown(2, coins, 1), print())]);
+      await settled();
+      expect(names(last)).toEqual(["Coin", "Coin", "v2"]);
+      play.addObject("book");
+      second.startOver();
+      await settled();
+      expect(names(last)).toEqual(["Coin", "Pin", "v2"]);
+      expect(names(other)).toEqual(names(last));
+    });
+
+    it("swaps every copy of the version on show for the next one, and no copy of another version", async () => {
+      await play.follow(shown(1), print());
+      play.addCopy();
+      play.addCopy(2);
+      await settled();
+      await play.follow(shown(2), print());
+      expect(names(last)).toEqual(["v2", "v2", "v2"]);
+      await play.follow(shown(1), print());
+      await settled();
+      expect(names(last)).toEqual(["v1", "v1", "v2"]);
+    });
+
+    it("puts the AI's objects down once there is room for them", async () => {
+      await play.follow(shown(1), print());
+      for (let i = 0; i < 19; i++) play.addObject("phone");
+      await settled();
+      expect(last.things).toHaveLength(20);
+      tell(withNewObjects(contents));
+      await play.follow(shown(1, coins, 1), print());
+      expect((await settled()).problem).toBe("The table is full: 20 things at most. Remove 2 to make room for Coin, Pin.");
+      play.remove(last.things.find((t) => t.kind === "phone")!.id);
+      expect((await settled()).problem).toBe("The table is full: 20 things at most. Remove one to make room for Pin.");
+      expect(names(last)).toContain("Coin");
+      play.remove(last.things.find((t) => t.kind === "phone")!.id);
+      expect((await settled()).problem).toBeNull();
+      expect(names(last)).toContain("Pin");
+      expect(last.things).toHaveLength(20);
+    });
+
+    it("puts nothing down twice when changes arrive faster than the table follows", async () => {
+      stage.resets = 0;
+      const following = play.follow(shown(1, coins, 1), print());
+      play.addObject("mug");
+      play.addCopy(2);
+      play.addObject("book");
+      await following;
+      play.addObject("weight");
+      play.startOver();
+      play.addObject("mug");
+      await settled();
+      expect(names(last)).toEqual(["Coin", "Mug", "Pin", "v1"]);
+      expect(stage.resets).toBe(1); // cleared once, although the mug came before that was done
+    });
+
+    it("shows an empty table when everything had been taken off before the page opened", async () => {
+      tell(changeTable(contents, { type: "remove", id: "model" }));
+      await play.follow(shown(1), print());
+      expect(await settled()).toMatchObject({ things: [], ready: true, problem: null });
+      play.addObject("mug");
+      expect(names(await settled())).toEqual(["Mug"]);
+    });
+
+    it("keeps a bare copy bare and the model with what it holds, whatever was loaded when", async () => {
+      const phone = [object("Phone", lidMesh, true, 0.185)];
+      const holds = (s: Snapshot) => s.things.map((t) => t.holds);
+      await play.follow(shown(1), print());
+      play.addCopy(2);
+      await settled();
+      // Something else changes while the version is on its way to the table.
+      let arrive!: () => void;
+      const way = new Promise<void>((resolve) => (arrive = resolve));
+      vi.mocked(getMass).mockImplementation(async (version, settings) => (await way, printed(meshes[version], settings)));
+      const following = play.follow(shown(2, phone, 1), print(100));
+      play.addObject("mug");
+      await settled();
+      arrive();
+      await following;
+      await settled();
+      expect(holds(last)).toEqual([["Phone"], [], []]);
+      // A page that opens now has v2 with the phone from the start.
+      const second = openPage((snapshot) => (other = snapshot));
+      await second.follow(shown(2, phone, 1), print(100));
+      await settled();
+      expect(holds(other)).toEqual(holds(last));
+      play.startOver();
+      await settled();
+      expect([holds(last), holds(other)]).toEqual([[["Phone"]], [["Phone"]]]);
+    });
+
+    it("takes a copy the table cannot take off the list again, and says why in the page that added it", async () => {
+      const second = openPage((snapshot) => (other = snapshot));
+      await Promise.all([play.follow(shown(1), print()), second.follow(shown(1), print())]);
+      play.addCopy(3);
+      play.addObject("book");
+      await settled();
+      // Left on the list, it would take up a place that nobody can see or free.
+      expect(contents.items.map((i) => i.kind)).toEqual(["model", "book"]);
+      expect([last.problem, other.problem]).toEqual(["The model is too thin to collide with anything.", null]);
+      second.addObject("mug");
+      expect((await settled()).problem).not.toBeNull(); // not this page's doing
+      play.addObject("phone");
+      expect((await settled()).problem).toBeNull();
+      expect(names(last)).toEqual(["Book", "Mug", "Phone", "v1"]);
+      expect(names(other)).toEqual(names(last));
+    });
+
+    it("keeps saying why a version is not on the table when things change in another page", async () => {
+      const second = openPage((snapshot) => (other = snapshot));
+      await Promise.all([play.follow(shown(1), print()), second.follow(shown(1), print())]);
+      await play.follow(shown(3), print());
+      second.addObject("mug");
+      expect((await settled()).problem).toBe("The model is too thin to collide with anything.");
+      expect(names(last)).toEqual(["Mug", "v1"]);
+      await play.follow(shown(1), print());
+      expect((await settled()).problem).toBeNull();
+    });
+
+    it("puts down everything else when the table refuses the first version", async () => {
+      play.addObject("mug");
+      await play.follow(shown(3), print());
+      expect(names(await settled())).toEqual(["Mug"]);
+      play.addObject("book");
+      play.addCopy(1);
+      expect(names(await settled())).toEqual(["Book", "Mug", "v1"]);
+      expect(last.problem).toBe("The model is too thin to collide with anything.");
+      await play.follow(shown(2), print());
+      expect(names(await settled())).toEqual(["Book", "Mug", "v1", "v2"]);
+      expect(last.problem).toBeNull();
+    });
+
+    it("does not look like a table that is still being set when the first version is refused", async () => {
+      await play.follow(shown(3), print());
+      play.startOver();
+      await play.setPrint(print(100));
+      expect(await settled()).toMatchObject({ things: [], ready: false, working: null, problem: "The model is too thin to collide with anything." });
+    });
+
+    it("is full when copies that belong to another version take up places", async () => {
+      await play.follow(shown(1, coins, 1), print());
+      await settled();
+      for (let i = 0; i < 5; i++) play.duplicate(last.things.find((t) => t.name === "Coin")!.id);
+      await play.follow(shown(2), print());
+      for (let i = 0; i < 13; i++) play.addObject("mug");
+      expect((await settled()).full).toBe(false);
+      play.addObject("mug");
+      expect((await settled()).full).toBe(true); // the server takes no more, although only 15 things are here
+      expect(last.things).toHaveLength(15);
+    });
+
+    it("leaves the AI's objects their place when other things are on the table before the page opens", async () => {
+      await play.follow(shown(1, coins, 1), print());
+      play.addObject("phone");
+      play.addCopy();
+      await settled();
+      const later = openPage((snapshot) => (other = snapshot));
+      await later.follow(shown(1, coins, 1), print());
+      await settled();
+      expect(names(other)).toEqual(["Coin", "Phone", "Pin", "v1", "v1"]);
+      // Before anything moves: what starts inside something else is pushed away by it. Corners as drawn, mm.
+      const corners: Record<string, [number, number, number, number]> = { Coin: [60, 0, 80, 20], Pin: [90, 0, 95, 5], Phone: [-36, -74, 36, 74], v1: [0, 0, 40, 40] };
+      const areas = other.things.map(({ id, name }) => {
+        const [x, y] = stage.poses.get(id)!.position, [left, front, right, back] = corners[name];
+        return { name, left: x + left, right: x + right, front: y + front, back: y + back };
+      });
+      const touching = areas.flatMap((a, i) => areas.slice(i + 1).filter((b) => a.left < b.right && b.left < a.right && a.front < b.back && b.front < a.back).map((b) => `${a.name} and ${b.name}`));
+      expect(touching).toEqual([]);
+    });
   });
 });

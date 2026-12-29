@@ -2,9 +2,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, wr
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocket } from "ws";
 import { computeStats } from "../../src/geometry/stats.js";
+import type { PlacedObject } from "../../src/lab/objects.js";
+import type { TableChange, TableContents } from "../../src/physics/table-contents.js";
 import { buildSlicerCommand, slicerFileFormat, ViewerServer } from "../../src/viewer/viewer-server.js";
 import { box, lShape } from "../helpers/meshes.js";
 
@@ -245,6 +247,136 @@ describe("ViewerServer", () => {
     expect(tris).toBe(36);
     expect(mesh.readUInt32LE(12) & 1).toBe(1); // has colours
     expect(mesh.length).toBe(16 + tris * 36 + tris * 4);
+  });
+
+  describe("with several pages open", () => {
+    const pin = (name: string): PlacedObject => {
+      const mesh = box([0, 0, 0], [1, 1, 1]);
+      return { name, key: name, color: "#808080", mesh, mass: { mass: 0.001, center: [0, 0, 0], inertia: [0, 0, 0, 0, 0, 0] }, grams: 1, held: false };
+    };
+
+    /** A page's side of the WebSocket: what it was told last, and what it says. */
+    async function openPage(s: ViewerServer) {
+      const ws = new WebSocket(s.url!.replace("http", "ws"), { origin: s.url! });
+      const page = {
+        table: undefined as TableContents | undefined,
+        version: undefined as number | undefined,
+        tables: 0,
+        send: (message: unknown) => ws.send(typeof message === "string" ? message : JSON.stringify(message)),
+        change: (change: TableChange) => page.send({ type: "table-change", change }),
+      };
+      ws.on("message", (data) => {
+        const message = JSON.parse(String(data));
+        if (message.type === "table") {
+          page.table = message.contents;
+          page.tables++;
+        }
+        if (message.type === "model-update") page.version = message.version;
+      });
+      await vi.waitFor(() => expect(page.table).toBeDefined());
+      return page;
+    }
+    const ids = (page: { table?: TableContents }) => page.table!.items.map((i) => i.id);
+
+    it("tells all of them, and those that open later, what one put on the table or took off it", async () => {
+      server = new ViewerServer();
+      await server.start();
+      push(server, "A");
+      const [a, b] = [await openPage(server), await openPage(server)];
+      a.change({ type: "add", item: { id: "x", kind: "mug" } });
+      a.change({ type: "add", item: { id: "y", kind: "model", version: 1 } });
+      await vi.waitFor(() => expect(ids(b)).toEqual(["model", "x", "y"]));
+      await vi.waitFor(() => expect(ids(a)).toEqual(ids(b))); // the page that asked hears it too
+      expect(ids(await openPage(server))).toEqual(["model", "x", "y"]);
+      b.change({ type: "remove", id: "x" });
+      b.change({ type: "remove", id: "object 1/0" });
+      await vi.waitFor(() => expect(a.table).toMatchObject({ removed: ["object 1/0"], cleared: 0 }));
+      expect(ids(a)).toEqual(["model", "y"]);
+      b.change({ type: "clear" });
+      await vi.waitFor(() => expect(a.table).toMatchObject({ items: [{ id: "model" }], removed: [], cleared: 1 }));
+    });
+
+    it("ignores changes that make no sense", async () => {
+      server = new ViewerServer();
+      await server.start();
+      push(server, "A");
+      const page = await openPage(server);
+      page.send("not JSON");
+      for (const change of [undefined, { type: "add", item: { id: "a", kind: "piano" } }, { type: "add", item: { id: "b", kind: "model", version: 7 } }, { type: "add", item: { id: "c", kind: "object", of: "../x" } }, { type: "add", item: { id: "d".repeat(100), kind: "mug" } }, { type: "remove", id: "nothing" }])
+        page.send({ type: "table-change", change });
+      for (let i = 0; i < 25; i++) page.change({ type: "add", item: { id: `phone ${i}`, kind: "phone" } });
+      page.change({ type: "remove", id: "phone 0" });
+      // 20 things at most, so the last six found no room.
+      await vi.waitFor(() => expect(ids(page)).toEqual(["model", ...Array.from({ length: 18 }, (_, i) => `phone ${i + 1}`)]));
+    });
+
+    it("puts a new version on the table when the last one was taken off, and drops copies of versions that are gone", async () => {
+      server = new ViewerServer({ maxVersions: 2 });
+      await server.start();
+      push(server, "A");
+      const page = await openPage(server);
+      page.change({ type: "add", item: { id: "old", kind: "model", version: 1 } });
+      page.change({ type: "remove", id: "model" });
+      await vi.waitFor(() => expect(ids(page)).toEqual(["old"]));
+      push(server, "A"); // the same model under the same name puts nothing back
+      expect(server.table.items.map((i) => i.id)).toEqual(["old"]);
+      push(server, "B");
+      expect(server.table.items.map((i) => i.id)).toEqual(["model", "old"]);
+      push(server, "C");
+      expect(server.table.items.map((i) => i.id)).toEqual(["model"]);
+    });
+
+    it("puts the model back on the table with the objects the AI shows around it", async () => {
+      server = new ViewerServer();
+      await server.start();
+      push(server, "A");
+      const page = await openPage(server);
+      page.change({ type: "remove", id: "model" });
+      await vi.waitFor(() => expect(ids(page)).toEqual([]));
+      // Held by the model, so without it there would be nothing to see of the phone.
+      server.setObjects(server.focused!, [{ ...pin("Phone"), held: true }]);
+      await vi.waitFor(() => expect(ids(page)).toEqual(["model"]));
+    });
+
+    it("leaves the model off the table when the version on show is rendered again, also after it was picked", async () => {
+      server = new ViewerServer();
+      await server.start();
+      push(server, "A");
+      const page = await openPage(server);
+      page.send({ type: "request-model", version: 1 });
+      page.change({ type: "remove", id: "model" });
+      await vi.waitFor(() => expect(ids(page)).toEqual([]));
+      push(server, "A");
+      expect(server.table.items).toEqual([]);
+      // From an older version, the page goes to this one: that puts it on the table.
+      push(server, "B");
+      page.send({ type: "request-model", version: 1 });
+      await vi.waitFor(() => expect(page.version).toBe(1));
+      page.change({ type: "remove", id: "model" });
+      await vi.waitFor(() => expect(ids(page)).toEqual([]));
+      push(server, "B");
+      expect(server.table.items.map((i) => i.id)).toEqual(["model"]);
+    });
+
+    it("opens on the version the AI put objects around, until there is a new one or another one is picked", async () => {
+      server = new ViewerServer();
+      await server.start();
+      push(server, "A");
+      push(server, "B");
+      const first = await openPage(server);
+      first.send({ type: "request-model", version: 1 });
+      await vi.waitFor(() => expect(first.version).toBe(1));
+      server.setObjects(server.focused!, [pin("Pin")]);
+      const later = await openPage(server);
+      await vi.waitFor(() => expect(later.version).toBe(1));
+      expect(server.focused!.version).toBe(1);
+      later.send({ type: "request-model", version: 2 });
+      await vi.waitFor(() => expect(later.version).toBe(2));
+      const next = await openPage(server);
+      await vi.waitFor(() => expect(next.version).toBe(2));
+      push(server, "C");
+      await vi.waitFor(() => expect([first.version, later.version, next.version]).toEqual([3, 3, 3]));
+    });
   });
 
   it("offers STL and 3MF downloads", async () => {
