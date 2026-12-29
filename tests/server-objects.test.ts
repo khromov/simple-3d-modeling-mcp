@@ -257,6 +257,18 @@ describe("show_with_model", () => {
     expect(textOf(r)).not.toContain("where they were drawn");
   });
 
+  it("tests what the model holds in its place, also after the same thing lay beside the model", async () => {
+    const code = "cube([60, 60, 20]);";
+    const block = { name: "Block", code: "translate([20, 20, 5]) cube([20, 20, 150]);", weight_g: 500 };
+    await call("render", { code, title: "Foot", width: 64, height: 64 });
+    const beside = await call("show_with_model", { objects: [{ ...block, moves_with_model: false }], width: 64, height: 64 });
+    expect(textOf(beside)).toContain("on a free place beside the model");
+    await call("show_with_model", { objects: [block], width: 64, height: 64 });
+    const angle = async () => Number(/With a grip it would tip at (\d+)°/.exec(textOf(await call("physics_test", { code, test: "tip", directions: [180] })))?.[1]);
+    // It tips over the edge of the foot, x = 0. A block that collides beside the foot would hold it up.
+    expect(await angle()).toBeLessThan(25);
+  });
+
   it("explains counts that cannot be, and changes nothing", async () => {
     const before = app.viewer.state.latest!.objects;
     const text = async (objects: object[]) => {

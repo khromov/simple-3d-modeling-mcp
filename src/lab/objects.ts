@@ -16,7 +16,7 @@ import { massProperties, voxelize } from "./voxelize.js";
 
 export interface PlacedObject {
   name: string;
-  /** Identifies shape and position, but for things that go {@link anywhere}: they keep it when they are moved. */
+  /** Identifies shape and position. */
   key: string;
   /** Which entry of the call it was made from. Copies of one thing share it, and with it shape, colour and weight. */
   entry: number;
@@ -87,6 +87,7 @@ export function layOut(model: Mesh, objects: PlacedObject[]): PlacedObject[] {
 function moveObject(o: PlacedObject, by: Vec3): PlacedObject {
   return {
     ...o,
+    key: `${o.key}+${JSON.stringify(by)}`,
     mesh: { ...o.mesh, positions: o.mesh.positions.map((v, i) => v + by[i % 3]) },
     mass: { ...o.mass, center: o.mass.center.map((v, k) => v + by[k]) as Vec3 },
     overlap: undefined,
