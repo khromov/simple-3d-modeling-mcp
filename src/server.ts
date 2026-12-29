@@ -719,7 +719,8 @@ export function createServer(opts: CreateServerOptions): AppServer {
       if (own && !own.outcome.ok) return failure(`The model could not be built. ${UNCHANGED}`, own.outcome.log);
       if (!own && (args.params || args.title)) throw new UserError("`params` and `title` are for a model in the same call: pass its `code` or `file` too. An object has `params` of its own.");
       const built = own?.outcome.ok ? { ...own.outcome, src: own.src } : undefined;
-      const model = built?.model ?? viewer.focused;
+      const onShow = viewer.focused; // asked once: the user can pick another version while the objects are built
+      const model = built?.model ?? onShow;
       if (!model) throw new UserError("There is no model yet. Pass the model as `code` or `file` too, or render it first.");
       if (model.is2D) throw new UserError(`The ${built ? "" : "current "}model is a 2D design. Objects can only be shown with a 3D model.`);
 
@@ -759,7 +760,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
 
       let version: ModelVersion;
       if (built) version = record(built.model, built.src, args.title, args.params, objects);
-      else viewer.setObjects((version = viewer.focused!), objects);
+      else viewer.setObjects((version = onShow!), objects);
       const report = await describeObjects(version);
       const viewerUrl = await startViewer();
       const shown = args.see_through_model ? seeThrough(version.mesh) : version.mesh;

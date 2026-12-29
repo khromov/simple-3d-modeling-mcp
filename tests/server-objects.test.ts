@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { InMemoryTransport, type Session } from "@tmcp/transport-in-memory";
 import type { CallToolResult } from "tmcp";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { WebSocket } from "ws";
 import { WasmEngine } from "../src/engine/wasm-engine.js";
 import { DEFAULT_FACE_COLOR, type Mesh } from "../src/geometry/mesh.js";
 import { computeStats } from "../src/geometry/stats.js";
@@ -267,6 +268,32 @@ describe("show_with_model", () => {
     const angle = async () => Number(/With a grip it would tip at (\d+)°/.exec(textOf(await call("physics_test", { code, test: "tip", directions: [180] })))?.[1]);
     // It tips over the edge of the foot, x = 0. A block that collides beside the foot would hold it up.
     expect(await angle()).toBeLessThan(25);
+  });
+
+  it("shows the objects with the version they were checked with when the user picks another one meanwhile", async () => {
+    await call("render", { code: "square(300);", title: "Flat", width: 64, height: 64 });
+    const flat = app.viewer.state.latest!;
+    await call("render", { code: BOX, title: "Box", width: 64, height: 64 });
+    const box = app.viewer.state.latest!, flatObjects = flat.objects;
+    const page = new WebSocket(`${app.viewer.url!.replace("http", "ws")}/ws`);
+    const evaluate = engine.run.bind(engine);
+    const run = vi.spyOn(engine, "run");
+    try {
+      await new Promise((resolve, reject) => page.on("open", resolve).on("error", reject));
+      run.mockImplementationOnce(async (...args) => {
+        page.send(JSON.stringify({ type: "request-model", version: flat.version }));
+        await vi.waitFor(() => expect(app.viewer.focused).toBe(flat));
+        return evaluate(...args);
+      });
+      const r = await call("show_with_model", { objects: [{ name: "Cork", code: "cylinder(d = 11, h = 21);", count: 2 }], width: 64, height: 64 });
+      expect(app.viewer.focused).toBe(flat);
+      expect(textOf(r)).toContain(`Shown with Box (v${box.version}):`);
+      expect(box.objects.map((o) => o.name)).toEqual(["Cork", "Cork 2"]);
+      expect(flat.objects).toBe(flatObjects);
+    } finally {
+      run.mockRestore();
+      page.terminate();
+    }
   });
 
   it("explains counts that cannot be, and changes nothing", async () => {
