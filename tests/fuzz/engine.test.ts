@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { UserError } from "../../src/errors.js";
 import { parseLog } from "../../src/engine/output.js";
 import { paramArgs, paramAssignments } from "../../src/engine/params.js";
-import { codeOnly, collectDependencies, isHiddenFile, mountedCode, resolveScadPath } from "../../src/engine/source.js";
+import { codeOnly, collectDependencies, mountedCode, resolveScadPath } from "../../src/engine/source.js";
 import type { ParamValue } from "../../src/engine/types.js";
 import { runs } from "../helpers/fuzz.js";
 
@@ -59,7 +59,8 @@ describe("fuzz: files that a model asks for", () => {
         expect(e).toBeInstanceOf(UserError);
         return;
       }
-      expect(deps.filter((d) => isHiddenFile(d.path, dir)).map((d) => d.path)).toEqual([]);
+      // Not isHiddenFile(), which is what this checks.
+      expect(deps.map((d) => d.path.slice(dir.length)).filter((path) => /[\\/]\./.test(path))).toEqual([]);
     }), runs());
   });
 
