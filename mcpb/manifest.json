@@ -4,7 +4,7 @@
   "display_name": "Sketchpad 3D",
   "version": "1.0.1",
   "description": "Create, preview and export 3D models through conversation. Zero setup — OpenSCAD runs bundled via WebAssembly, with BOSL2 and fonts included.",
-  "long_description": "Write OpenSCAD models with your AI assistant and see them instantly: inline previews with dimensions, labelled multi-view grids, turntable animations and a live 3D viewer in your browser. Export STL, 3MF (with colours), OBJ, OFF, SVG, DXF or CSG straight to a folder of your choice.",
+  "long_description": "Write OpenSCAD models with your AI assistant and see them instantly: inline previews with dimensions, labelled multi-view grids, turntable animations, the 3D model right in the chat and a live 3D viewer in your browser. Export STL, 3MF (with colours), OBJ, OFF, SVG, DXF or CSG straight to a folder of your choice.",
   "author": {
     "name": "Stanislav Khromov",
     "url": "https://github.com/khromov"
@@ -49,7 +49,7 @@
     "auto_open_viewer": {
       "type": "boolean",
       "title": "Open the 3D viewer automatically",
-      "description": "Open the interactive browser viewer on the first render.",
+      "description": "Open the interactive browser viewer on the first render. Only used when the chat cannot show the 3D model itself.",
       "required": false,
       "default": true
     }
@@ -85,7 +85,7 @@
     },
     {
       "name": "stress_setup",
-      "description": "Read the force test the user set up in the viewer, and the supported plastics"
+      "description": "Read the force test the user set up in the viewer, the supported plastics, and the code of earlier versions"
     },
     {
       "name": "validate",
@@ -100,8 +100,16 @@
       "description": "Switch the viewer to its Model, Try it or Stress tab"
     },
     {
+      "name": "read_preview_mesh",
+      "description": "Load the model into the 3D view in the chat (used by the view, not by the AI)"
+    },
+    {
       "name": "cheatsheet",
       "description": "OpenSCAD and BOSL2 quick reference"
+    },
+    {
+      "name": "library_docs",
+      "description": "Look up BOSL2 modules: usage, arguments and examples"
     },
     {
       "name": "list_libraries",

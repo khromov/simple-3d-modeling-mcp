@@ -46,7 +46,8 @@ function comparable(capture) {
   const walk = (v) => {
     if (typeof v === "string") return text(v);
     if (Array.isArray(v)) return v.map(walk);
-    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    // The packed size of a model for the view in the chat; what is packed in it is compared.
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "total" ? "<size>" : walk(x)]));
     return v;
   };
   // An internal error carries the message of the JavaScript exception, which V8 and JavaScriptCore word differently.
