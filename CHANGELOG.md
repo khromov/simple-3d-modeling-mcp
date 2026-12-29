@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.1](https://github.com/khromov/sketchpad-3d-model-mcp/compare/v1.1.0...v1.1.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* keep a new model for the chat view, and clean up all that is old ([b4f1e2f](https://github.com/khromov/sketchpad-3d-model-mcp/commit/b4f1e2fe6066d27ab1e1290322c8f5ca5ecfed45))
+* show models in the chat when the client runs two copies of the server ([e19e423](https://github.com/khromov/sketchpad-3d-model-mcp/commit/e19e423776958626fc2478ba6027f4292878f841))
+* show models in the chat when the client runs two copies of the server ([bf05098](https://github.com/khromov/sketchpad-3d-model-mcp/commit/bf05098c078fee992a7f0a6c5aaac0a11e9792c3))
+
 ## [1.1.0](https://github.com/khromov/sketchpad-3d-model-mcp/compare/v1.0.1...v1.1.0) (2026-12-29)
 
 
