@@ -133,9 +133,14 @@ describe("the table in several pages of one viewer", () => {
     transport = new InMemoryTransport(app.server);
     session = transport.session();
     await session.initialize("2025-06-18", {}, { name: "test", version: "0" });
-    // The page's addresses are relative to the viewer's.
+    // The page's addresses are relative to the viewer's. A connection for each request, also because this process is
+    // busy for seconds at a time: a kept one can be past its time when it is used again, and is then reset.
     const { fetch } = globalThis;
-    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => fetch(new URL(path, address()), { ...init, headers: { origin: address() } }));
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+      fetch(new URL(path, address()), { ...init, headers: { origin: address(), connection: "close" } }).catch((e) => {
+        throw new Error(`${init?.method ?? "GET"} ${path}: ${e.cause?.code ?? e.message}`, { cause: e }); // "fetch failed" alone says nothing
+      }),
+    );
   });
   afterEach(() => {
     for (const page of pages) page.close();
