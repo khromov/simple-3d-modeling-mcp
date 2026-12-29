@@ -26,6 +26,8 @@ import { renderStressPng } from "./lab/picture.js";
 import { describePrint, describeResult, describeSetup, materialTable } from "./lab/report.js";
 import { changePrint, loadSchema, printSchema, supportSchema } from "./lab/setup.js";
 import type { StressSetup, Vec3 } from "./lab/types.js";
+import { INLINE_VIEW_URI, inlineViewPage, PreviewStore, supportsInlineView, UI_EXTENSION, UI_MIME_TYPE } from "./inline/inline-view.js";
+import { MESH_TOOL, PREVIEW_META } from "./inline/protocol.js";
 import { launch } from "./launch.js";
 import { bundledLibraryDocs } from "./library-docs.js";
 import { ModelService, type Model } from "./model-service.js";
@@ -47,7 +49,7 @@ export interface CreateServerOptions {
   engine: Engine;
   /** Default folder for exports and relative save paths. */
   outputDir: string;
-  /** Open the browser viewer automatically on the first render (default true). */
+  /** Open the browser viewer automatically on the first render (default true). Never done for clients that show the model in the chat. */
   autoOpenViewer?: boolean;
   viewer?: ViewerServer;
   /** Opens a URL in the user's browser (overridable for tests). */
@@ -111,6 +113,9 @@ const sourceShape = {
 };
 
 const titleSchema = z.string().max(80).optional().describe("Short name for this version, shown in the viewer history (e.g. \"phone stand v2\")");
+
+/** `_meta` of a tool that has the client show its result in the 3D view, in the chat. Only for clients with the view. */
+const SHOWS_MODEL = { ui: { resourceUri: INLINE_VIEW_URI } };
 
 const viewEnum = z.enum(["front", "back", "right", "left", "top", "bottom", "perspective", "iso"]);
 
@@ -292,7 +297,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
     { name: "sketchpad-3d-model-mcp", version: PACKAGE_VERSION },
     {
       adapter: new ZodInputSchemaAdapter(),
-      capabilities: { tools: { listChanged: true }, resources: { listChanged: true } },
+      capabilities: { tools: { listChanged: true }, resources: { listChanged: true }, extensions: { [UI_EXTENSION]: {} } },
       instructions: SERVER_INSTRUCTIONS,
     },
   );
@@ -302,28 +307,34 @@ export function createServer(opts: CreateServerOptions): AppServer {
   const engine = opts.engine;
   const models = new ModelService(engine);
   const physics = new PhysicsService();
+  const previews = new PreviewStore();
   let browserOpened = false;
+
+  /** Whether the client that sent the current request shows models in the chat. Newer clients say so with every request, not once per session. */
+  const showsInline = () => supportsInlineView(server.ctx.sessionInfo?.clientCapabilities);
 
   /** Settles when the last tool call that came in is done. */
   let lastCall: Promise<unknown> = Promise.resolve();
 
+  /** Runs a handler: user errors and oversized payloads become isError results instead of protocol errors. */
+  async function guarded(run: () => Promise<ToolResult>): Promise<ToolResult> {
+    try {
+      return enforceInlineLimit(await run());
+    } catch (e) {
+      if (e instanceof UserError) return errorResult(e.message);
+      return errorResult(`Internal error: ${(e as Error).message ?? e}`);
+    }
+  }
+
   /**
-   * Wraps a handler: user errors and oversized payloads become isError results instead of protocol errors.
-   * Tool calls run one at a time, in the order they arrive. The transport starts them in parallel, but a
+   * Wraps a handler. Tool calls run one at a time, in the order they arrive. The transport starts them in parallel, but a
    * save must finish before the render sent after it, two exports must not pick the same free file name,
    * and two OpenSCAD jobs at once can crash Node 26 (SIGILL).
    */
   const handle =
     <A extends unknown[]>(fn: (...args: A) => Promise<ToolResult>) =>
     (...args: A): Promise<ToolResult> => {
-      const result = lastCall.then(async () => {
-        try {
-          return enforceInlineLimit(await fn(...args));
-        } catch (e) {
-          if (e instanceof UserError) return errorResult(e.message);
-          return errorResult(`Internal error: ${(e as Error).message ?? e}`);
-        }
-      });
+      const result = lastCall.then(() => guarded(() => fn(...args)));
       lastCall = result.catch(() => {});
       return result;
     };
@@ -343,11 +354,11 @@ export function createServer(opts: CreateServerOptions): AppServer {
     return viewer.pushModel({ mesh: model.mesh, stats: model.stats, is2D: model.is2D, title: title?.trim() || known, key: model.key, source, path: src.path });
   }
 
-  /** Starts the viewer, and opens it in the browser the first time. */
+  /** Starts the viewer, and opens it in the browser the first time, unless the user sees the model in the chat. */
   async function startViewer(): Promise<string | undefined> {
     try {
       if (!viewer.isRunning) await viewer.start();
-      if (autoOpen && !browserOpened && viewer.url) {
+      if (autoOpen && !browserOpened && !showsInline() && viewer.url) {
         browserOpened = true;
         openUrl(viewer.url);
       }
@@ -357,15 +368,24 @@ export function createServer(opts: CreateServerOptions): AppServer {
     }
   }
 
-  /** Adds the model to the viewer. The notes are lines for the result: how the objects shown with it fit, and the viewer's address. */
-  async function publish(model: Model, src: PreparedSource, title?: string, params?: Params): Promise<string[]> {
+  /** The line of a result that says where the user sees the model. */
+  function whereShown(url: string | undefined): string {
+    if (!showsInline()) return url ? `Interactive viewer: ${url}` : "";
+    const browser = url ? ` The viewer in the browser has more (history, Try it, Stress, slicers) and only opens when asked for, with open_viewer: ${url}` : "";
+    return `The user sees this model in the chat, in 3D.${browser}`;
+  }
+
+  /** The part of a result that tells the view in the chat which model to load. */
+  function preview(version: ModelVersion, spin?: boolean): Pick<ToolResult, "_meta"> {
+    return showsInline() ? { _meta: { [PREVIEW_META]: { ...previews.add(version), spin } } } : {};
+  }
+
+  /** Adds the model to the viewer. The notes are lines for the result: how the objects shown with it fit, and where the user sees it. */
+  async function publish(model: Model, src: PreparedSource, title?: string, params?: Params): Promise<{ version: ModelVersion; notes: string[] }> {
     const version = record(model, src, title, params);
     const url = await startViewer();
     const objects = await describeObjects(version);
-    return [
-      objects ? `Shown with it (not part of the model; change with show_with_model):\n${objects}` : "",
-      url ? `Interactive viewer: ${url}` : "",
-    ];
+    return { version, notes: [objects ? `Shown with it (not part of the model; change with show_with_model):\n${objects}` : "", whereShown(url)] };
   }
 
   /** Tries an object on a table of its own, built like the viewer's: what fails here would be an error in the Try it tab. */
@@ -412,6 +432,43 @@ export function createServer(opts: CreateServerOptions): AppServer {
     async (uri) => ({ contents: [{ uri, text: OPENSCAD_CHEATSHEET, mimeType: "text/markdown" }] }),
   );
 
+  // -- The 3D view in the chat ------------------------------------------------
+
+  server.resource(
+    {
+      name: "inline-view",
+      uri: INLINE_VIEW_URI,
+      title: "3D view",
+      description: "Shows a rendered model in the chat, to turn and zoom",
+      mimeType: UI_MIME_TYPE,
+      enabled: showsInline,
+    },
+    // The page needs nothing from elsewhere, so it asks for no `csp`: clients then block all network access.
+    async (uri) => ({ contents: [{ uri, text: await inlineViewPage(), mimeType: UI_MIME_TYPE, _meta: { ui: { prefersBorder: true } } }] }),
+  );
+
+  server.tool(
+    {
+      name: MESH_TOOL,
+      title: "Load a model into the 3D view",
+      description: "Used by the 3D view in the chat to load the model it shows, piece by piece.",
+      schema: z.object({
+        preview: z.string().describe("Which model, from the result of the tool that rendered it"),
+        offset: z.number().int().min(0).describe("Where the piece starts, in bytes"),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      _meta: { ui: { visibility: ["app"] } },
+      // Clients without the view would offer it to the AI.
+      enabled: showsInline,
+    },
+    // Not through handle(): it only reads from memory, and the user should not wait for the AI's next render to see this one.
+    ({ preview: id, offset }) =>
+      guarded(async () => {
+        const chunk = await previews.read(id, offset);
+        return { content: [text("A piece of the model, for the 3D view.")], structuredContent: chunk } as unknown as ToolResult;
+      }),
+  );
+
   // -- render -----------------------------------------------------------------
 
   server.tool(
@@ -430,13 +487,16 @@ export function createServer(opts: CreateServerOptions): AppServer {
         title: titleSchema,
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
+      get _meta() {
+        return showsInline() ? SHOWS_MODEL : undefined;
+      },
     },
     handle(async (args) => {
       const camera = parseView(args.view);
       const { src, outcome } = await loadModel(args, args.params);
       if (!outcome.ok) return failure("Render failed.", outcome.log);
       const { model } = outcome;
-      const notes = await publish(model, src, args.title, args.params);
+      const { version, notes } = await publish(model, src, args.title, args.params);
       const png = renderMeshPng(model.mesh, {
         camera,
         projection: args.projection ?? "perspective",
@@ -448,6 +508,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
           image(png),
           text(summary(model, outcome.cached, notes)),
         ],
+        ...preview(version),
       };
     }),
   );
@@ -470,13 +531,16 @@ export function createServer(opts: CreateServerOptions): AppServer {
         title: titleSchema,
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
+      get _meta() {
+        return showsInline() ? SHOWS_MODEL : undefined;
+      },
     },
     handle(async (args) => {
       const views = (args.views ?? ["front", "right", "top", "perspective"]).map((v) => resolvePreset(v) as PresetView);
       const { src, outcome } = await loadModel(args, args.params);
       if (!outcome.ok) return failure("Multi-view render failed.", outcome.log);
       const { model } = outcome;
-      const notes = await publish(model, src, args.title, args.params);
+      const { version, notes } = await publish(model, src, args.title, args.params);
       const result = renderMultiView(model.mesh, {
         views,
         cellWidth: args.width ?? 512,
@@ -488,6 +552,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
           image(result.png),
           text(summary(model, outcome.cached, [`Layout: ${result.layout}`, ...notes])),
         ],
+        ...preview(version),
       };
     }),
   );
@@ -515,12 +580,15 @@ export function createServer(opts: CreateServerOptions): AppServer {
         title: titleSchema,
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
+      get _meta() {
+        return showsInline() ? SHOWS_MODEL : undefined;
+      },
     },
     handle(async (args) => {
       const { src, outcome } = await loadModel(args, args.params);
       if (!outcome.ok) return failure("Turntable render failed.", outcome.log);
       const { model } = outcome;
-      const notes = await publish(model, src, args.title, args.params);
+      const { version, notes } = await publish(model, src, args.title, args.params);
       const frames = args.frames ?? 24, width = args.width ?? 512, height = args.height ?? 512;
       let apng: Uint8Array;
       try {
@@ -538,6 +606,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
       }
       return {
         content: [image(apng), text(summary(model, outcome.cached, notes))],
+        ...preview(version, true),
       };
     }),
   );
@@ -672,6 +741,9 @@ export function createServer(opts: CreateServerOptions): AppServer {
         height: z.number().int().min(64).max(2048).optional().describe("Image height in pixels (default 768)"),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
+      get _meta() {
+        return showsInline() ? SHOWS_MODEL : undefined;
+      },
     },
     handle(async (args) => {
       const camera = parseView(args.view);
@@ -702,8 +774,8 @@ export function createServer(opts: CreateServerOptions): AppServer {
       const model = args.see_through_model ? seeThrough(version.mesh) : version.mesh;
       const png = renderMeshPng(mergeMeshes([model, ...objects.map((o) => o.mesh)]), { camera, projection: "perspective", width: args.width ?? 1024, height: args.height ?? 768 });
       const lines = [objects.length > 0 ? `Shown with ${version.title} (v${version.version}):\n${report}` : `Only ${version.title} (v${version.version}) is shown now.`];
-      if (viewerUrl) lines.push(`Interactive viewer: ${viewerUrl}`);
-      return { content: [image(png), text(lines.join("\n\n"))] };
+      lines.push(whereShown(viewerUrl));
+      return { content: [image(png), text(lines.filter(Boolean).join("\n\n"))], ...preview(version) };
     }),
   );
 
@@ -1071,7 +1143,7 @@ export function createServer(opts: CreateServerOptions): AppServer {
         Server: `${PACKAGE_NAME} ${PACKAGE_VERSION}`,
         ...info,
         "Export folder": opts.outputDir,
-        Viewer: viewer.url ?? (autoOpen ? "opens on first render" : "starts on first render (auto-open disabled)"),
+        Viewer: viewer.url ?? (showsInline() ? "in the chat; open_viewer opens the one in the browser" : autoOpen ? "opens on first render" : "starts on first render (auto-open disabled)"),
       });
       const notes = opts.notes?.length ? `\n\nNotes:\n${opts.notes.map((n) => `- ${n}`).join("\n")}` : "";
       return { content: [text(rows.map(([k, v]) => `${k}: ${v}`).join("\n") + notes)] };

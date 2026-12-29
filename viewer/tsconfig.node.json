@@ -1,5 +1,5 @@
 {
-  // vite.config.ts runs in Node. dev/sample-server.ts imports the server sources,
+  // The Vite configs run in Node. dev/sample-server.ts imports the server sources,
   // so the root tsconfig.test.json checks it instead.
   "compilerOptions": {
     "target": "ES2022",
@@ -14,5 +14,5 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["vite.config.ts"]
+  "include": ["vite.config.ts", "vite.inline.config.ts"]
 }
