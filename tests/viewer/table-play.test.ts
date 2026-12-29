@@ -382,6 +382,32 @@ describe("the table of the Try it tab", () => {
     expect((await things()).map((t) => t.version)).toEqual([2, 1]);
   });
 
+  it("adds the version that was picked, also when the page could not get what it needs to show it", async () => {
+    await play.follow(shown(1), print());
+    play.expect(2);
+    play.expect(null); // its print settings did not arrive, so follow() is never called
+    play.addCopy(2);
+    expect((await things()).map((t) => t.version)).toEqual([1, 2]);
+    play.addCopy(1); // this one is on show
+    await settled();
+    await play.follow(shown(2), print());
+    expect((await things()).map((t) => t.version)).toEqual([2, 2, 2]);
+  });
+
+  it("gives up on a version as soon as another one is picked, and on what went wrong with it", async () => {
+    await play.follow(shown(1), print());
+    const other = play.follow(shown(2), print());
+    play.expect(1); // the page still has to ask for its print settings
+    await other;
+    expect(await things()).toMatchObject([{ name: "v1", version: 1 }]);
+    vi.mocked(getMass).mockRejectedValueOnce(new Error("Gone from the server."));
+    const gone = play.follow(shown(2), print(50));
+    await play.follow(shown(1), print());
+    await gone;
+    expect(await things()).toMatchObject([{ name: "v1", version: 1 }]);
+    expect(last).toMatchObject({ working: null, problem: null });
+  });
+
   it("stays on a version that is picked again while another one is on its way", async () => {
     await play.follow(shown(1), print());
     const other = play.follow(shown(2), print());

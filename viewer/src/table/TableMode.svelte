@@ -103,7 +103,9 @@
       const { print } = setup ?? stored;
       await play.follow({ version: info.version, title: info.title, mesh, objects, revision: info.objectsRevision }, printOf(print));
     } catch (e) {
-      if (request === latest) failure = e instanceof Error ? e.message : String(e);
+      if (request !== latest) return;
+      play.expect(null);
+      failure = e instanceof Error ? e.message : String(e);
     }
   }
   // Before the first version: it brings along what is on the table in other pages.
