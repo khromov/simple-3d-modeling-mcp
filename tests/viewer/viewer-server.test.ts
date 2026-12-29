@@ -338,6 +338,26 @@ describe("ViewerServer", () => {
       await vi.waitFor(() => expect(ids(page)).toEqual(["model"]));
     });
 
+    it("leaves the model off the table when the version on show is rendered again, also after it was picked", async () => {
+      server = new ViewerServer();
+      await server.start();
+      push(server, "A");
+      const page = await openPage(server);
+      page.send({ type: "request-model", version: 1 });
+      page.change({ type: "remove", id: "model" });
+      await vi.waitFor(() => expect(ids(page)).toEqual([]));
+      push(server, "A");
+      expect(server.table.items).toEqual([]);
+      // From an older version, the page goes to this one: that puts it on the table.
+      push(server, "B");
+      page.send({ type: "request-model", version: 1 });
+      await vi.waitFor(() => expect(page.version).toBe(1));
+      page.change({ type: "remove", id: "model" });
+      await vi.waitFor(() => expect(ids(page)).toEqual([]));
+      push(server, "B");
+      expect(server.table.items.map((i) => i.id)).toEqual(["model"]);
+    });
+
     it("opens on the version the AI put objects around, until there is a new one or another one is picked", async () => {
       server = new ViewerServer();
       await server.start();

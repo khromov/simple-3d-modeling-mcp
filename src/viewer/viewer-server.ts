@@ -497,7 +497,8 @@ export class ViewerServer {
     const msg = this.updateMessage(entry);
     if (added || input.title) {
       const table = withoutVersions(this._table, (v) => this.state.getVersion(v) !== undefined);
-      this.setTable(added || this._selected !== undefined ? withModel(table) : table); // a new name alone puts nothing back
+      const jumps = added || (this._selected !== undefined && this._selected !== entry.version);
+      this.setTable(jumps ? withModel(table) : table); // the same version again, or a new name for it, puts nothing back
       this._selected = undefined; // pages jump to this version
       this._selectedHasObjects = false;
       // The oldest version made room for this one: pages must not go on listing it.
