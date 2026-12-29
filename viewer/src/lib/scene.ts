@@ -118,6 +118,7 @@ export class ViewerScene {
   #defaultMask: Uint8Array | null = null;
   #home: { position: Vector3; target: Vector3 } | null = null;
   #lastRadius = 0;
+  #swipeScrolls = false;
   readonly #onContextLost: (() => void) | undefined;
 
   /**
@@ -137,6 +138,14 @@ export class ViewerScene {
     // Keep the browser's middle-click autoscroll from starting as well.
     this.#renderer.domElement.addEventListener("mousedown", (e) => {
       if (e.button === 1) e.preventDefault();
+    });
+    // A swipe turns the model a little before the browser takes it over to scroll the page. Undo that.
+    let before: { position: Vector3; target: Vector3 } | null = null;
+    this.#renderer.domElement.addEventListener("pointerdown", (e) => {
+      if (e.isPrimary) before = { position: this.#camera.position.clone(), target: this.#controls.target.clone() };
+    });
+    this.#renderer.domElement.addEventListener("pointercancel", () => {
+      if (before && this.#swipeScrolls) jumpTo(this.#controls, this.#camera, before);
     });
     // Taking hold of the model hands the camera back to the user.
     this.#controls.addEventListener("start", () => {
@@ -209,6 +218,12 @@ export class ViewerScene {
   /** Whether scrolling zooms. If not, it scrolls the page. */
   setZoom(on: boolean): void {
     this.#controls.enableZoom = on;
+  }
+
+  /** Whether a swipe up or down scrolls the page. Sideways still turns the model, and two fingers zoom. */
+  setSwipeScrolls(on: boolean): void {
+    this.#swipeScrolls = on;
+    this.#renderer.domElement.style.touchAction = on ? "pan-y" : "none"; // OrbitControls sets "none"
   }
 
   setAutoRotate(on: boolean): void {

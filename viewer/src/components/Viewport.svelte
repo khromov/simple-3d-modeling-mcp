@@ -14,7 +14,7 @@
     modelColor?: string;
     /** Start with the model turning. */
     spin?: boolean;
-    /** Scrolling only zooms after a click, until the pointer leaves: for a view inside a page that scrolls. */
+    /** Scrolling only zooms after a click, until the pointer leaves, and a swipe up or down scrolls the page: for a view inside a page that scrolls. */
     clickToZoom?: boolean;
     /** The view cannot draw any more, and has to be made anew. */
     oncontextlost?: () => void;
@@ -40,6 +40,7 @@
   $effect(() => scene.setAutoRotate(autoRotate));
   $effect(() => scene.setGrid(grid));
   $effect(() => scene.setZoom(!clickToZoom || clicked));
+  $effect(() => scene.setSwipeScrolls(clickToZoom));
   $effect(() => {
     if (mesh) scene.load(mesh);
   });
