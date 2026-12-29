@@ -73,13 +73,18 @@ describe("the table in several pages of one viewer", () => {
       (version) => `Version ${version}`,
     );
     #latest = 0;
+    /** Models on their way: until they are here, the table shows the one before. */
+    loading = 0;
 
     constructor() {
       pages.push(this);
       this.#ws.on("message", (data) => {
         const message = JSON.parse(String(data)) as ServerMessage;
         if (message.type === "table") void this.#play.arrange(message.contents);
-        if (message.type === "model-update") void this.#follow(message);
+        if (message.type === "model-update") {
+          this.loading++;
+          void this.#follow(message).finally(() => this.loading--);
+        }
       });
     }
 
@@ -119,7 +124,7 @@ describe("the table in several pages of one viewer", () => {
     await vi.waitFor(() => {
       for (const page of pages) {
         // Together, so that a page that is stuck says why.
-        expect({ names: page.names, working: page.last.working, problem: page.last.problem }).toEqual({ names, working: null, problem: null });
+        expect({ names: page.names, loading: page.loading, working: page.last.working, problem: page.last.problem }).toEqual({ names, loading: 0, working: null, problem: null });
       }
     }, { timeout: 20_000 });
     expect(pages.length).toBeGreaterThan(1);

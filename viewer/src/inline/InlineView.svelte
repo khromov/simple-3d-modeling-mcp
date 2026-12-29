@@ -47,6 +47,19 @@
     onteardown: () => (meshes = null), // gives the WebGL context back
   });
 
+  /** Settles once the view has been on screen. A chat can hold dozens: those that nobody scrolls to load no model and take no graphics memory. */
+  let wasSeen: () => void;
+  const seen = new Promise<void>((resolve) => (wasSeen = resolve));
+  function watchForSight(main: HTMLElement) {
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      observer.disconnect();
+      wasSeen();
+    });
+    observer.observe(main);
+    return () => observer.disconnect();
+  }
+
   onMount(() => {
     const receive = (e: MessageEvent) => {
       if (e.source === parent) host.receive(e.data);
@@ -70,6 +83,8 @@
     }
     const patience = setTimeout(() => (slow = true), PATIENCE_MS);
     try {
+      await seen;
+      if (result !== next) return;
       const loaded = await loadMeshes(host, preview);
       if (result === next) meshes = loaded;
     } catch (e) {
@@ -93,7 +108,7 @@
   });
 </script>
 
-<main class={{ fill }} bind:offsetHeight={height} style:max-height={fill ? null : `${context.containerDimensions?.maxHeight ?? 6000}px`}>
+<main {@attach watchForSight} class={{ fill }} bind:offsetHeight={height} style:max-height={fill ? null : `${context.containerDimensions?.maxHeight ?? 6000}px`}>
   {#if cancelled || result?.isError}
     <p class="nothing">{cancelled ? "Stopped before the model was done." : "No preview: this version could not be made. The AI has the details."}</p>
   {:else}

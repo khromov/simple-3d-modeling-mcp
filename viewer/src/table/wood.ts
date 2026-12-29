@@ -109,47 +109,32 @@ const FIBRES = /* glsl */ `
 
 export class Wood {
   readonly material: MeshStandardMaterial;
-  readonly #targets: WebGLRenderTarget[] = [];
+  readonly #layers: { target: WebGLRenderTarget; fragment: string; uniforms: Record<string, { value: unknown }> }[] = [];
 
   constructor(renderer: WebGLRenderer) {
-    const paint = (fragment: string, width: number, height: number, uniforms: Record<string, { value: unknown }> = {}) => {
+    const layer = (fragment: string, width: number, height: number, uniforms: Record<string, { value: unknown }> = {}) => {
       const target = new WebGLRenderTarget(width, height, { generateMipmaps: true, minFilter: LinearMipmapLinearFilter, depthBuffer: false });
       target.texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
       target.texture.colorSpace = NoColorSpace;
-      this.#targets.push(target);
-      const material = new ShaderMaterial({ vertexShader: VERTEX, fragmentShader: NOISE + fragment, uniforms, depthTest: false, toneMapped: false });
-      return { target, material };
+      this.#layers.push({ target, fragment, uniforms });
+      return target;
     };
-    const color = paint(BOARDS, 3072, 1792, { surface: { value: false } });
-    color.target.texture.colorSpace = SRGBColorSpace; // 8 bits are enough when stored as sRGB
-    const surface = paint(BOARDS, 3072, 1792, { surface: { value: true } });
-    const fibres = paint(FIBRES, 1024, 1024);
-    fibres.target.texture.wrapS = fibres.target.texture.wrapT = RepeatWrapping;
-
-    const quad = new Mesh(new PlaneGeometry(2, 2));
-    quad.frustumCulled = false;
-    const scene = new Scene();
-    scene.add(quad);
-    const camera = new OrthographicCamera();
-    const before = renderer.getRenderTarget();
-    for (const { target, material } of [color, surface, fibres]) {
-      quad.material = material;
-      renderer.setRenderTarget(target);
-      renderer.render(scene, camera);
-      material.dispose();
-    }
-    renderer.setRenderTarget(before);
-    quad.geometry.dispose();
+    const color = layer(BOARDS, 3072, 1792, { surface: { value: false } });
+    color.texture.colorSpace = SRGBColorSpace; // 8 bits are enough when stored as sRGB
+    const surface = layer(BOARDS, 3072, 1792, { surface: { value: true } });
+    const fibres = layer(FIBRES, 1024, 1024);
+    fibres.texture.wrapS = fibres.texture.wrapT = RepeatWrapping;
+    this.paint(renderer);
 
     this.material = new MeshStandardMaterial({
-      map: color.target.texture,
-      roughnessMap: surface.target.texture,
-      bumpMap: surface.target.texture,
+      map: color.texture,
+      roughnessMap: surface.texture,
+      bumpMap: surface.texture,
       bumpScale: 1.6,
       roughness: 1,
     });
     this.material.onBeforeCompile = (shader) => {
-      shader.uniforms.fibres = { value: fibres.target.texture };
+      shader.uniforms.fibres = { value: fibres.texture };
       const repeat = `vec2(${(WOOD_SIZE[0] / FIBRE_SIZE[0]).toFixed(4)}, ${(WOOD_SIZE[1] / FIBRE_SIZE[1]).toFixed(4)})`;
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", "#include <common>\nuniform sampler2D fibres;")
@@ -158,8 +143,27 @@ export class Wood {
     };
   }
 
+  /** Paints the textures on the graphics card: at the start, and again when the browser had taken that away. */
+  paint(renderer: WebGLRenderer): void {
+    const quad = new Mesh(new PlaneGeometry(2, 2));
+    quad.frustumCulled = false;
+    const scene = new Scene();
+    scene.add(quad);
+    const camera = new OrthographicCamera();
+    const before = renderer.getRenderTarget();
+    for (const { target, fragment, uniforms } of this.#layers) {
+      const material = new ShaderMaterial({ vertexShader: VERTEX, fragmentShader: NOISE + fragment, uniforms, depthTest: false, toneMapped: false });
+      quad.material = material;
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
+      material.dispose();
+    }
+    renderer.setRenderTarget(before);
+    quad.geometry.dispose();
+  }
+
   dispose(): void {
-    for (const target of this.#targets) target.dispose();
+    for (const { target } of this.#layers) target.dispose();
     this.material.dispose();
   }
 }

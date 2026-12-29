@@ -89,7 +89,7 @@ export class TableStage {
   readonly #key = new DirectionalLight();
   readonly #fill = new AmbientLight();
   readonly #wood: Wood;
-  readonly #room: WebGLRenderTarget;
+  #room: WebGLRenderTarget | null = null;
   readonly #furniture = new Group();
   readonly #objects = new ObjectMeshes();
   readonly #things = new Map<number, Object3D>();
@@ -127,12 +127,7 @@ export class TableStage {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
 
-    const room = new RoomEnvironment();
-    const pmrem = new PMREMGenerator(renderer);
-    this.#room = pmrem.fromScene(room, 0.03);
-    pmrem.dispose();
-    room.dispose();
-    this.#scene.environment = this.#room.texture;
+    this.#lightRoom();
     this.#scene.environmentRotation.x = Math.PI / 2; // the room is built Y-up
 
     this.#key.castShadow = true;
@@ -152,6 +147,12 @@ export class TableStage {
     this.#controls.minDistance = 25;
     this.#controls.maxDistance = 3200;
     this.#controls.mouseButtons = { LEFT: MOUSE.ROTATE, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.PAN };
+    // The browser can take the graphics card away for a moment. What was painted on it once is gone then.
+    this.canvas.addEventListener("webglcontextrestored", () => {
+      this.#lightRoom();
+      this.#wood.paint(renderer);
+      this.invalidate();
+    });
     this.canvas.addEventListener("mousedown", (e) => {
       if (e.button === 1) e.preventDefault(); // no autoscroll
     });
@@ -377,13 +378,24 @@ export class TableStage {
     this.#floorMaterial.map?.dispose();
     for (const m of [this.#plastic, this.#markMaterial, this.#ringMaterial, this.#floorMaterial]) m.dispose();
     this.#wood.dispose();
-    this.#room.dispose();
+    this.#room?.dispose();
     this.#key.dispose();
     this.#renderer.dispose();
     this.#renderer.forceContextLoss(); // browsers allow only a few contexts, and keep them until collected
   }
 
   // -- Internals --------------------------------------------------------------
+
+  /** The light that comes from all around, as in a room with lamps and windows. */
+  #lightRoom(): void {
+    const room = new RoomEnvironment();
+    const pmrem = new PMREMGenerator(this.#renderer);
+    this.#room?.dispose();
+    this.#room = pmrem.fromScene(room, 0.03);
+    pmrem.dispose();
+    room.dispose();
+    this.#scene.environment = this.#room.texture;
+  }
 
   readonly #floorMaterial = new MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false });
 

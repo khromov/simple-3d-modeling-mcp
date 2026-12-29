@@ -262,9 +262,17 @@ export class TablePlay {
 
   // -- What is on the table ---------------------------------------------------
 
+  /** Says which version comes next, when it takes a moment until follow() can be called; null when it does not come after all. */
+  expect(version: number | null): void {
+    this.#followTurn++; // one that is still on its way to the table is not wanted any more
+    this.#following = version ?? this.#current?.version ?? null;
+  }
+
   /** Shows this version: its predecessor's copies are swapped for it where they are, everything else stays. */
   async follow({ version, title, mesh, objects, revision }: Shown, print: Print): Promise<void> {
     if (this.#current?.version === version && this.#current.revision === revision) {
+      this.#followTurn++; // another version can still be on its way to the table: it is not wanted any more
+      this.#following = version;
       this.#current.title = title;
       for (const t of this.#things) if (t.version === version) t.name = title;
       if (this.#refused) {
@@ -337,7 +345,7 @@ export class TablePlay {
       // The settings changed while the shapes were being built: weigh the objects again too.
       if (this.#print !== print && this.#printed.length > 0) void this.setPrint(this.#print!);
       await this.#arrange();
-    });
+    }, () => turn === this.#followTurn);
     if (turn !== this.#followTurn) return;
     this.#refused = this.#problem !== null && !(this.#current?.version === version && this.#current.revision === revision);
     if (this.#refused && !this.#current) await this.#busy(() => this.#arrange()); // everything but the model
@@ -981,14 +989,15 @@ export class TablePlay {
     }
   }
 
-  async #busy(work: () => Promise<void>): Promise<void> {
+  /** Errors are for the user, unless nobody is waiting for this any more. */
+  async #busy(work: () => Promise<void>, wanted = () => true): Promise<void> {
     this.#working++;
     this.#changed();
     try {
       await work();
       this.#forgetUnused();
     } catch (e) {
-      this.#fail(e);
+      if (wanted()) this.#fail(e);
     } finally {
       this.#working--;
       this.#changed();

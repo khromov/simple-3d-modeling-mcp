@@ -126,6 +126,9 @@ describe("Lab", () => {
       await run;
     }
     expect(lab.result(2)).toBeUndefined();
+    expect([1, 2, 3].map((v) => lab.resultDropped(v))).toEqual([true, true, false]);
+    lab.setSetup(2, { ...lab.setup(2), ownWeight: !lab.setup(2).ownWeight });
+    expect(lab.resultDropped(2)).toBe(false); // this setup was not tested
     expect(lab.status(2).state).toBe("idle");
     expect(lab.result(3)).toBeDefined();
     expect(lab.result(10)).toBeDefined();
