@@ -112,8 +112,8 @@ describe("the table in several pages of one viewer", () => {
   const all = async (names: string[]) => {
     await vi.waitFor(() => {
       for (const page of pages) {
-        expect(page.names).toEqual(names);
-        expect(page.last).toMatchObject({ working: null, problem: null });
+        // Together, so that a page that is stuck says why.
+        expect({ names: page.names, working: page.last.working, problem: page.last.problem }).toEqual({ names, working: null, problem: null });
       }
     }, { timeout: 20_000 });
     expect(pages.length).toBeGreaterThan(1);
@@ -127,9 +127,11 @@ describe("the table in several pages of one viewer", () => {
     transport = new InMemoryTransport(app.server);
     session = transport.session();
     await session.initialize("2025-06-18", {}, { name: "test", version: "0" });
-    // The page's addresses are relative to the viewer's.
+    // The page's addresses are relative to the viewer's. A connection for each request: server and pages share this
+    // process, and on a slow machine it is busy for seconds at a time. A kept connection can then be past its time
+    // when it is used again, which Node 24 answers with ECONNRESET.
     const { fetch } = globalThis;
-    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => fetch(new URL(path, app.viewer.url!), { ...init, headers: { origin: app.viewer.url! } }));
+    vi.stubGlobal("fetch", (path: string, init?: RequestInit) => fetch(new URL(path, app.viewer.url!), { ...init, headers: { origin: app.viewer.url!, connection: "close" } }));
   });
   afterEach(() => {
     for (const page of pages) page.close();
