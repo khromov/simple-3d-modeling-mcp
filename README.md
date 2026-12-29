@@ -1,4 +1,4 @@
-# Sketchpad 3D
+# Sketchpad 3D MCP
 
 [![npm version](https://img.shields.io/npm/v/sketchpad-3d-model-mcp)](https://www.npmjs.com/package/sketchpad-3d-model-mcp)
 [![npm provenance](https://img.shields.io/badge/npm-provenance-blue)](https://www.npmjs.com/package/sketchpad-3d-model-mcp#provenance)
@@ -13,7 +13,7 @@ An MCP (Model Context Protocol) server that lets anyone create, iterate on, and 
 
 [![Sketchpad 3D trailer: a prompt becomes a phone stand, which is changed, tested and printed](https://khromov.github.io/sketchpad-3d-model-mcp/trailer.jpg)](https://khromov.github.io/sketchpad-3d-model-mcp/trailer.mp4)
 
-[▶ Watch the trailer](https://khromov.github.io/sketchpad-3d-model-mcp/trailer.mp4) (40 seconds, with music)
+[▶ Watch the trailer](https://khromov.github.io/sketchpad-3d-model-mcp/trailer.mp4) (40 seconds)
 
 ## Features
 
