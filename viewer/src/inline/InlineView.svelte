@@ -3,7 +3,7 @@
   import Maximize2 from "@lucide/svelte/icons/maximize-2";
   import Minimize2 from "@lucide/svelte/icons/minimize-2";
   import { onMount } from "svelte";
-  import { PREVIEW_META, type Preview } from "../../../src/inline/protocol.js";
+  import { PREVIEW_META, VIEWER_TOOL, type Preview } from "../../../src/inline/protocol.js";
   import Loading from "../components/Loading.svelte";
   import Viewport from "../components/Viewport.svelte";
   import { formatLength } from "../lib/format.js";
@@ -111,7 +111,7 @@
           <p class="objects">{preview.objects.length > 0 ? `· with ${preview.objects.join(", ")}` : ""}</p>
           {#if host.canCallTools && meshes}
             <button
-              onclick={() => host.callTool("open_viewer").catch((e) => console.error("Could not open the viewer", e))}
+              onclick={() => host.callTool(VIEWER_TOOL, { viewer: preview.viewer }).catch((e) => console.error("Could not open the viewer", e))}
               aria-label="Open the viewer in the browser"
               title="Open the viewer in the browser: history, Try it, Stress and slicers"
             >

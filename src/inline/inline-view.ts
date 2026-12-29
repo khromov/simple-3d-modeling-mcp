@@ -4,7 +4,9 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { homedir, platform } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
 import type { ClientCapabilities } from "tmcp";
@@ -36,33 +38,99 @@ export async function inlineViewPage(): Promise<string> {
   }
 }
 
-/** The models that views in the chat can load. The oldest ones go first: their views then show the tool's picture. */
+/**
+ * Where servers of the same user find each other's previews. Not the temp folder and no XDG_CACHE_HOME: clients pass
+ * on few environment variables, not always the same ones, and each process would look somewhere else.
+ */
+const CACHES: Partial<Record<NodeJS.Platform, string>> = { darwin: "Library/Caches", win32: "AppData/Local" };
+export const PREVIEW_DIR = join(homedir(), CACHES[platform()] ?? ".cache", "sketchpad-3d", "previews");
+
+const MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+
+const ID = /^([0-9a-f-]{36})\/(\d+\.\d+)$/;
+const FILE = /^[0-9a-f-]{36}_\d+\.\d+\.gz$/;
+
+/**
+ * The models that views in the chat can load. The oldest ones go first: their views then show the tool's picture.
+ *
+ * They are also kept as files, because the view may ask another process than the one that made the model: Claude
+ * Desktop can run one copy of the server for the AI's tool calls and another one for the chat window.
+ */
 export class PreviewStore {
   /** Clients keep old results. After a restart, those must not find the new models that have the same numbers. */
   readonly #run = randomUUID();
-  readonly #packed = new Map<string, () => Promise<Buffer>>();
+  readonly #packed = new Map<string, Promise<Buffer>>();
 
-  constructor(readonly maxPreviews = 30) {}
+  constructor(
+    readonly maxPreviews = 30,
+    readonly dir = PREVIEW_DIR,
+  ) {}
 
-  /** Keeps a version as it is now: the objects shown with it can change later. */
-  add(version: ModelVersion): Preview {
+  /** Keeps a version as it is now: the objects shown with it can change later. Done once other processes can load it too. */
+  async add(version: ModelVersion): Promise<Preview> {
     const id = `${this.#run}/${version.version}.${version.objectsRevision}`;
-    if (!this.#packed.has(id)) {
+    const preview = { id, title: version.title, is2D: version.is2D, size: version.stats.size, objects: version.objects.map((o) => o.name) };
+    let packed = this.#packed.get(id);
+    if (!packed) {
       const parts = [version.mesh, ...version.objects.map((o) => o.mesh)];
-      let packed: Promise<Buffer> | undefined;
-      this.#packed.set(id, () => (packed ??= promisify(gzip)(Buffer.concat(parts.map((mesh) => encodeViewerMesh({ mesh }))))));
+      packed = promisify(gzip)(Buffer.concat(parts.map((mesh) => encodeViewerMesh({ mesh }))));
+      this.#packed.set(id, packed);
       for (const oldest of this.#packed.keys()) {
         if (this.#packed.size <= this.maxPreviews) break;
         this.#packed.delete(oldest);
       }
     }
-    return { id, title: version.title, is2D: version.is2D, size: version.stats.size, objects: version.objects.map((o) => o.name) };
+    // Without the file, only this process has the model. That is enough for most clients.
+    await this.#save(id, await packed).catch(() => {});
+    return preview;
   }
 
   async read(id: string, offset: number): Promise<MeshChunk> {
-    const pack = this.#packed.get(id);
-    if (!pack) throw new UserError("This model is no longer in memory. Render it again to see it in 3D.");
-    const packed = await pack();
-    return { data: packed.subarray(offset, offset + CHUNK_BYTES).toString("base64"), total: packed.length };
+    const packed = await this.#packed.get(id);
+    const chunk = packed ? { bytes: packed.subarray(offset, offset + CHUNK_BYTES), total: packed.length } : await this.#load(id, offset).catch(() => undefined);
+    if (!chunk) throw new UserError("This model is no longer in memory. Render it again to see it in 3D.");
+    return { data: chunk.bytes.toString("base64"), total: chunk.total };
+  }
+
+  async #save(id: string, packed: Buffer): Promise<void> {
+    await mkdir(this.dir, { recursive: true, mode: 0o700 });
+    const file = this.#fileOf(id);
+    // Under its name only once it is complete.
+    await writeFile(`${file}.tmp`, packed, { mode: 0o600 });
+    await rename(`${file}.tmp`, file);
+    const names = (await readdir(this.dir)).filter((name) => FILE.test(name));
+    const files = await Promise.all(names.map(async (name) => ({ path: join(this.dir, name), time: (await stat(join(this.dir, name))).mtimeMs })));
+    files.sort((a, b) => b.time - a.time);
+    const old = files.filter(({ time }, i) => i >= this.maxPreviews || time < Date.now() - MAX_AGE_MS);
+    await Promise.all(old.map(({ path }) => rm(path, { force: true })));
+  }
+
+  async #load(id: string, offset: number): Promise<{ bytes: Buffer; total: number }> {
+    const file = await open(this.#fileOf(id));
+    try {
+      const total = (await file.stat()).size;
+      const bytes = Buffer.alloc(Math.max(0, Math.min(CHUNK_BYTES, total - offset)));
+      await file.read(bytes, 0, bytes.length, offset);
+      return { bytes, total };
+    } finally {
+      await file.close();
+    }
+  }
+
+  #fileOf(id: string): string {
+    const m = ID.exec(id); // comes from the client, and must not lead out of the folder
+    if (!m) throw new Error("Not the name of a preview.");
+    return join(this.dir, `${m[1]}_${m[2]}.gz`);
+  }
+}
+
+/** Whether a viewer answers there. The one that has the model can be gone: its process may have ended since. */
+export async function viewerRuns(url: string): Promise<boolean> {
+  try {
+    // Not "localhost", which can stand for two addresses of which only one answers.
+    const res = await fetch(new URL("/lab/materials", url.replace("localhost", "127.0.0.1")), { signal: AbortSignal.timeout(2000) });
+    return res.ok && Array.isArray(((await res.json()) as { materials?: unknown }).materials);
+  } catch {
+    return false;
   }
 }
