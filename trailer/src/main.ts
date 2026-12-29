@@ -4,6 +4,7 @@ import "@fontsource/ibm-plex-mono/500.css";
 import { Object3D, Scene } from "three";
 import track from "../../velvet_geometry.mp3?url";
 import { createFilm, DURATION, type FilmData } from "./film.js";
+import { createStill } from "./og.js";
 import { FilmRenderer, FPS } from "./render.js";
 import { MONO, SANS } from "./theme.js";
 
@@ -15,6 +16,8 @@ const TRACK_START = 4.122;
 declare global {
   interface Window {
     trailer: { frames: number; fps: number; /** Renders a frame and returns it as I420. */ frame(time: number, samples: number): Uint8Array; ready: boolean };
+    /** Only with ?og: renders the picture for links to the website and returns it as the data URL of a PNG. */
+    still?(samples: number): string;
   }
 }
 
@@ -28,7 +31,13 @@ async function start() {
   const canvas = document.querySelector<HTMLCanvasElement>("#film")!;
   const scene = new Scene();
   const renderer = new FilmRenderer(canvas, scene);
-  const film = createFilm(renderer, scene, { models, letters, stress, table, cards, stressField } as FilmData);
+  const data = { models, letters, stress, table, cards, stressField } as FilmData;
+  if (new URLSearchParams(location.search).has("og")) {
+    const { camera, update } = createStill(renderer, scene, data);
+    window.still = (samples) => { renderer.frame(scene, camera, 0, samples, update); return canvas.toDataURL("image/png"); };
+    return;
+  }
+  const film = createFilm(renderer, scene, data);
   const draw = (t: number, samples: number) => renderer.frame(scene, film.camera, t, samples, film.update);
 
   window.trailer = {

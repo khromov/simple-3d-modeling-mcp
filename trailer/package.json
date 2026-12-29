@@ -9,6 +9,7 @@
     "stills": "node scripts/record.mjs --stills",
     "record": "node scripts/record.mjs",
     "web": "scripts/web.sh",
+    "og": "node scripts/og.mjs",
     "check": "tsc --noEmit"
   },
   "devDependencies": {

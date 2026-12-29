@@ -10,6 +10,7 @@ npm run data             # models, physics, force test and letters → public/da
 npm run dev              # preview with sound: http://localhost:5330 (space plays, arrows step a frame)
 npm run record           # → out/sketchpad-3d-trailer.mp4
 npm run web              # small copy and poster for the website → ../docs/trailer.mp4, trailer.jpg
+npm run og               # picture for links to the website → ../docs/og.jpg
 ```
 
 `npm run record` needs Google Chrome and ffmpeg. While working on it:
@@ -36,7 +37,8 @@ node scripts/build-data.mjs table                    # only one part of the data
 | `src/render.ts` | averages many renders per frame: motion blur, soft shadows, clean edges |
 | `src/floor.ts` | the ground whose tiles turn over between scenes |
 | `src/stand.ts` | the stand: versions, bending, printed layers |
-| `src/type.ts`, `src/cards.ts` | 3D words and UI panels |
+| `src/type.ts`, `src/cards.ts`, `src/phone.ts` | 3D words, UI panels and the phone |
+| `src/og.ts`, `scripts/og.mjs` | the still that links to the website show (`og:image`) |
 | `scripts/build-data.mjs`, `scripts/record.mjs` | data and recording |
 
 The track runs at 120 BPM and its drop is 8.122 s in. The film starts 4.122 s into the track, so the drop falls on 4.0 s and every scene starts on a bar.
