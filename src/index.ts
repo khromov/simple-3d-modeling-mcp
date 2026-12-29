@@ -9,10 +9,16 @@ import { StdioTransport } from "@tmcp/transport-stdio";
 import { readConfig } from "./config.js";
 import { WasmEngine } from "./engine/index.js";
 import { createServer } from "./server.js";
+import { setupHelp, startedByHand } from "./terminal.js";
 
 const log = (message: string) => console.error(`[sketchpad-3d-model-mcp] ${message}`);
 
 async function main() {
+  if (startedByHand(process.stdin, process.stdout)) {
+    console.log(setupHelp());
+    return;
+  }
+
   const { config, warnings } = readConfig();
   warnings.forEach(log);
 
